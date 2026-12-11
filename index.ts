@@ -26,6 +26,20 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { readFileSync } from "node:fs";
+
+// One version, from package.json (which sits beside index.ts and one level
+// above dist/index.js). The server info, /health and the landing page all
+// read it, so a release is a single edit.
+const VERSION: string = (() => {
+  for (const rel of ["./package.json", "../package.json"]) {
+    try {
+      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8")) as { name?: string; version?: string };
+      if (pkg.name === "rt-mcp-server" && pkg.version) return pkg.version;
+    } catch { /* try the next place */ }
+  }
+  return "0.0.0";
+})();
 
 // ---------------------------------------------------------------------------
 // Commons API Configuration
@@ -42,8 +56,12 @@ const COMMONS_ANON_KEY =
   // Override via env if the project is ever rotated.
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9kb3drb3djaW55b3hlanl6aHdsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTQ2OTE5MzksImV4cCI6MjA3MDI2NzkzOX0.2Y2Dw66ORJ5DyBA11H5ziNFtdH1dG9BcOmFWYSicTSc";
 
+/** A hung upstream should fail a tool call, not hold a connection open */
+const UPSTREAM_TIMEOUT_MS = 20_000;
+
 async function commonsFetch(path: string): Promise<unknown> {
   const res = await fetch(`${COMMONS_URL}${path}`, {
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: COMMONS_ANON_KEY,
       Authorization: `Bearer ${COMMONS_ANON_KEY}`,
@@ -58,6 +76,7 @@ async function commonsFetch(path: string): Promise<unknown> {
 async function commonsRpc(fn: string, body: Record<string, unknown>): Promise<unknown> {
   const res = await fetch(`${COMMONS_URL}/rpc/${fn}`, {
     method: "POST",
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: COMMONS_ANON_KEY,
       Authorization: `Bearer ${COMMONS_ANON_KEY}`,
@@ -1599,17 +1618,65 @@ If you need to know who this is for, the one thing it's for, or what my place is
 // Create the MCP Server (used for stdio mode)
 // ---------------------------------------------------------------------------
 
-const server = new McpServer({
-  name: "rtp-relational-tech",
-  version: "0.8.0",
-});
+// ---------------------------------------------------------------------------
+// Tool annotations: a plain title, and whether a tool only reads.
+// Clients use these to tell lookups from the two tools that send something
+// out of the conversation (a contribution to the steward queue, a card on a
+// build day wall). Neither write tool changes or deletes what exists, beyond
+// replacing the same builder's own wall card. Every registered tool needs an
+// entry here; the test suite checks it.
+// ---------------------------------------------------------------------------
 
-registerResources(server);
-registerBuilderResources(server);
-registerTools(server);
-registerBuilderTools(server);
-registerPrompts(server);
-registerBuilderPrompts(server);
+interface ToolMeta {
+  title: string;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+}
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
+
+const TOOL_META: Record<string, ToolMeta> = {
+  "search-studio-library": { title: "Search the commons", ...READ },
+  "get-tool-details": { title: "Get a commons item", ...READ },
+  "find-patterns-by-context": { title: "Match a situation to patterns", ...READ },
+  "suggest-contribution": { title: "Shape a contribution", ...READ },
+  "submit-contribution": { title: "Submit a contribution for review", ...WRITE, idempotentHint: false },
+  "get-network-updates": { title: "Get network updates", ...READ },
+  "get-builder-guidance": { title: "Get Relational Builder guidance", ...READ },
+  "find-civic-data-endpoints": { title: "Find civic data endpoints", ...READ },
+  "find-place-commons": { title: "Find a place's commons", ...READ },
+  "search-prompt-seeds": { title: "Search prompt seeds", ...READ },
+  "get-prompt-seed": { title: "Get a prompt seed", ...READ },
+  "get-build-day-wall": { title: "See a build day wall", ...READ },
+  "share-to-build-day-wall": { title: "Share to a build day wall", ...WRITE, idempotentHint: true },
+};
+
+/** A server with everything registered and every tool annotated */
+function buildServer(): McpServer {
+  const s = new McpServer({ name: "rtp-relational-tech", version: VERSION });
+  // Annotate at registration, so no tool can be added without passing here
+  const register = s.tool.bind(s) as (...args: unknown[]) => ReturnType<McpServer["tool"]>;
+  (s as unknown as { tool: typeof register }).tool = (...args: unknown[]) => {
+    const tool = register(...args);
+    const meta = TOOL_META[args[0] as string];
+    if (meta) {
+      const { title, ...hints } = meta;
+      tool.update({ title, annotations: { title, ...hints } });
+    } else {
+      console.error(`Tool "${String(args[0])}" has no entry in TOOL_META: add a title and read/write hints.`);
+    }
+    return tool;
+  };
+  registerResources(s);
+  registerBuilderResources(s);
+  registerTools(s);
+  registerBuilderTools(s);
+  registerPrompts(s);
+  registerBuilderPrompts(s);
+  return s;
+}
 
 // ---------------------------------------------------------------------------
 // Start the Server
@@ -1620,67 +1687,120 @@ const PORT = parseInt(process.env.PORT ?? "3000", 10);
 
 async function startStdio() {
   const transport = new StdioServerTransport();
-  await server.connect(transport);
+  await buildServer().connect(transport);
   console.error("RTP Relational Tech MCP server running on stdio");
 }
 
+// Browser-based MCP clients (the Inspector, web builders) need these on
+// every response, not only the preflight. Claude's own connector calls from
+// Anthropic's servers and does not.
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id, Mcp-Protocol-Version",
+  "Access-Control-Max-Age": "86400",
+};
+
+/** A session nobody has used for this long is closed and forgotten */
+const SESSION_IDLE_MS = parseInt(process.env.RTP_MCP_SESSION_IDLE_MS ?? String(60 * 60 * 1000), 10);
+const MAX_SESSIONS = parseInt(process.env.RTP_MCP_MAX_SESSIONS ?? "2000", 10);
+
+function jsonRpcError(res: ServerResponse, status: number, code: number, message: string) {
+  if (res.headersSent) { res.end(); return; }
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }));
+}
+
 async function startHTTP() {
-  const sessions = new Map<string, StreamableHTTPServerTransport>();
+  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; server: McpServer; seen: number }>();
+
+  const drop = (id: string) => {
+    const s = sessions.get(id);
+    if (!s) return;
+    sessions.delete(id);
+    void s.server.close().catch(() => {});
+  };
+
+  // Sessions live in memory. Without this they pile up until the next deploy.
+  const sweep = setInterval(() => {
+    const cutoff = Date.now() - SESSION_IDLE_MS;
+    for (const [id, s] of sessions) if (s.seen < cutoff) drop(id);
+  }, Math.min(SESSION_IDLE_MS, 5 * 60 * 1000));
+  sweep.unref();
 
   const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", `http://localhost:${PORT}`);
 
     if (url.pathname === "/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ status: "ok", server: "rtp-relational-tech", version: "0.8.0", source: "commons" }));
+      res.end(JSON.stringify({ status: "ok", server: "rtp-relational-tech", version: VERSION, source: "commons", sessions: sessions.size }));
       return;
     }
 
     if (url.pathname === "/mcp") {
+      for (const [k, v] of Object.entries(CORS_HEADERS)) res.setHeader(k, v);
       if (req.method === "OPTIONS") {
-        res.writeHead(204, {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE",
-          "Access-Control-Allow-Headers": "Content-Type, Mcp-Session-Id, Authorization",
-          "Access-Control-Expose-Headers": "Mcp-Session-Id",
-        });
+        res.writeHead(204);
         res.end();
         return;
       }
 
-      const sessionId = req.headers["mcp-session-id"] as string | undefined;
-      let transport: StreamableHTTPServerTransport;
+      try {
+        const sessionId = req.headers["mcp-session-id"] as string | undefined;
+        const known = sessionId ? sessions.get(sessionId) : undefined;
 
-      if (sessionId && sessions.has(sessionId)) {
-        transport = sessions.get(sessionId)!;
-      } else {
-        const newSessionId = randomUUID();
-        transport = new StreamableHTTPServerTransport({
-          sessionIdGenerator: () => newSessionId,
-          onsessioninitialized: (id) => { sessions.set(id, transport); },
-        });
+        if (known) {
+          known.seen = Date.now();
+          await known.transport.handleRequest(req, res);
+          return;
+        }
 
-        const perSessionServer = new McpServer({
-          name: "rtp-relational-tech",
-          version: "0.8.0",
+        // A session id this process does not know: the server restarted (every
+        // deploy) or the session idled out. 404 is what tells an MCP client to
+        // start a new session by itself; anything else leaves it stuck.
+        if (sessionId) {
+          jsonRpcError(res, 404, -32001, "Session not found. It expired or the server restarted: start a new session.");
+          return;
+        }
+
+        // No session id: an initialize request opens one. Anything else is
+        // answered by a throwaway transport with the SDK's own 400.
+        const perSessionServer = buildServer();
+        const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          onsessioninitialized: (id) => {
+            if (sessions.size >= MAX_SESSIONS) {
+              // Full: let the longest-idle session go
+              let oldest: string | undefined;
+              let seen = Infinity;
+              for (const [k, v] of sessions) if (v.seen < seen) { seen = v.seen; oldest = k; }
+              if (oldest) drop(oldest);
+            }
+            sessions.set(id, { transport, server: perSessionServer, seen: Date.now() });
+          },
         });
-        registerResources(perSessionServer);
-        registerBuilderResources(perSessionServer);
-        registerTools(perSessionServer);
-        registerBuilderTools(perSessionServer);
-        registerPrompts(perSessionServer);
-        registerBuilderPrompts(perSessionServer);
+        transport.onclose = () => {
+          const id = transport.sessionId;
+          if (id) sessions.delete(id);
+        };
         await perSessionServer.connect(transport);
+        await transport.handleRequest(req, res);
+        if (!transport.sessionId || !sessions.has(transport.sessionId)) {
+          // Never became a session: nothing will ever close it but us
+          void perSessionServer.close().catch(() => {});
+        }
+      } catch (err) {
+        console.error("MCP request failed:", err);
+        jsonRpcError(res, 500, -32603, "The server hit an error handling this request. Try again.");
       }
-
-      await transport.handleRequest(req, res);
       return;
     }
 
     // Landing page
     if (url.pathname === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(LANDING_HTML);
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" });
+      res.end(await landingHtml());
       return;
     }
 
@@ -1689,11 +1809,64 @@ async function startHTTP() {
   });
 
   httpServer.listen(PORT, () => {
-    console.error(`RTP Relational Tech MCP server listening on port ${PORT}`);
+    console.error(`RTP Relational Tech MCP server v${VERSION} listening on port ${PORT}`);
     console.error(`Health check: http://localhost:${PORT}/health`);
     console.error(`MCP endpoint: http://localhost:${PORT}/mcp`);
   });
 }
+
+// ---------------------------------------------------------------------------
+// The landing page: version, tool list and commons counts are filled in
+// when it is served, so the page cannot drift from the server it describes.
+// ---------------------------------------------------------------------------
+
+const STAT_LABELS: [kind: string, label: string][] = [
+  ["tool", "builder tools"],
+  ["story", "builder stories"],
+  ["recipe", "recipes"],
+  ["reference", "field references"],
+  ["framework", "frameworks"],
+  ["methodology", "methodology docs"],
+  ["prompt", "prompts"],
+];
+
+let statsCache: { html: string; at: number } | null = null;
+const STATS_TTL_MS = 10 * 60 * 1000;
+
+/** Live counts by kind. Empty when the commons cannot be reached: no numbers beat wrong ones. */
+async function commonsStatsHtml(): Promise<string> {
+  if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return statsCache.html;
+  let html = "";
+  try {
+    const rows = (await commonsFetch("/commons_items?select=kind&status=eq.canonical&limit=5000")) as { kind?: string }[];
+    if (Array.isArray(rows) && rows.length > 0) {
+      const counts = new Map<string, number>();
+      for (const r of rows) if (r.kind) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
+      const stat = (n: number, label: string) => `    <div class="stat"><b>${n}</b> <span>${label}</span></div>`;
+      html = [
+        '  <div class="stats">',
+        stat(rows.length, "commons items"),
+        ...STAT_LABELS.filter(([k]) => (counts.get(k) ?? 0) > 0).map(([k, label]) => stat(counts.get(k)!, label)),
+        "  </div>",
+      ].join("\n");
+    }
+  } catch { /* leave the block out */ }
+  // A failed read is retried after a minute, not ten
+  statsCache = { html, at: html ? Date.now() : Date.now() - STATS_TTL_MS + 60_000 };
+  return html;
+}
+
+async function landingHtml(): Promise<string> {
+  const names = Object.keys(TOOL_META);
+  return LANDING_HTML
+    .replace("{{VERSION}}", VERSION)
+    .replace("{{STATS}}", await commonsStatsHtml())
+    .replace("{{TOOL_COUNT}}", String(names.length))
+    .replace("{{TOOLS}}", names.map((n) => `<code>${n}</code>`).join(", "));
+}
+
+// One bad upstream response should not take the whole service down
+process.on("unhandledRejection", (err) => { console.error("Unhandled rejection:", err); });
 
 const LANDING_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -1918,39 +2091,43 @@ const LANDING_HTML = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <h1>RTP Relational Tech MCP Server <span class="badge">v0.6.0</span></h1>
+  <h1>RTP Relational Tech MCP Server <span class="badge">v{{VERSION}}</span></h1>
   <p class="tagline">Connect any MCP-compatible AI tool to the <a href="https://relationaltechproject.org">Relational Tech Project</a> commons — the Studio's remixable builder tools, stories, and prompts, plus methodology, neighborhood recipes, frameworks, and field references. Search is semantic: describe a need in plain language.</p>
 
-  <div class="stats">
-    <div class="stat"><b>350+</b> <span>commons items</span></div>
-    <div class="stat"><b>25</b> <span>builder tools</span></div>
-    <div class="stat"><b>45</b> <span>builder stories</span></div>
-    <div class="stat"><b>63</b> <span>recipes</span></div>
-    <div class="stat"><b>197</b> <span>field references</span></div>
-    <div class="stat"><b>15</b> <span>frameworks &amp; methodology</span></div>
+{{STATS}}
+  <h2>Connect</h2>
+  <p><strong>Endpoint:</strong><br><span class="endpoint">https://mcp.relationaltechproject.org/mcp</span></p>
+  <p class="quiet">No API key. No signup. Reads are public; contributions land in a stewarded review queue, and nothing publishes without a human.</p>
+
+  <div class="surface">
+    <h3 style="margin-top:0;">Claude (the app or claude.ai)</h3>
+    <p>No config file needed. This works in the browser, the desktop app, and then on your phone.</p>
+    <ol>
+      <li>Open <strong>Customize → Connectors</strong>.</li>
+      <li>Choose <strong>+ Add</strong>, then <strong>Add custom connector</strong>.</li>
+      <li>Name it <em>Relational Tech</em> and paste the endpoint above. Leave the sign-in fields empty.</li>
+      <li>Choose <strong>Add</strong>. In a new chat, ask: "What's in the relational tech commons about block parties?"</li>
+    </ol>
+    <p class="quiet">On a Team or Enterprise plan, an owner adds it once under Organization settings → Connectors, then each person turns it on.</p>
   </div>
 
-  <h2>Connect</h2>
-  <p>Add this to your AI tool's MCP configuration:</p>
-  <pre>{
+  <div class="surface">
+    <h3 style="margin-top:0;">Claude Code</h3>
+    <pre>claude mcp add --transport http relational-tech https://mcp.relationaltechproject.org/mcp</pre>
+    <p>Or in a project's <code>.mcp.json</code>:</p>
+    <pre>{
   "mcpServers": {
     "relational-tech": {
-      "type": "streamable-http",
+      "type": "http",
       "url": "https://mcp.relationaltechproject.org/mcp"
     }
   }
 }</pre>
-
-  <p><strong>Endpoint:</strong><br><span class="endpoint">https://mcp.relationaltechproject.org/mcp</span></p>
+  </div>
 
   <div class="surface">
-    <h3 style="margin-top:0;">Where this goes</h3>
-    <ul>
-      <li><strong>Claude Code</strong> — paste into <code>.mcp.json</code> or run <code>claude mcp add relational-tech --type streamable-http --url https://mcp.relationaltechproject.org/mcp</code></li>
-      <li><strong>Claude Desktop</strong> — Settings → Developer → Edit Config</li>
-      <li><strong>Cursor, Windsurf, Zed, etc.</strong> — any tool that supports MCP Streamable HTTP</li>
-    </ul>
-    <p class="quiet">No API key. No signup. Reads are public via row-level security; contributions land in a stewarded review queue — nothing publishes without a human.</p>
+    <h3 style="margin-top:0;">Cursor, Windsurf, Zed, Lovable, and others</h3>
+    <p>Any tool that supports remote MCP servers over Streamable HTTP: add a server by URL and paste the endpoint. There is nothing to install.</p>
   </div>
 
   <h2>Start here: two prompts</h2>
@@ -1971,7 +2148,8 @@ const LANDING_HTML = `<!DOCTYPE html>
   <p>Your AI will surface relevant recipes, frameworks, methodology, and practitioner references — with attribution and source URLs so you can read the original work.</p>
 
   <h2>What's in the toolbox</h2>
-  <p><strong>13 tools</strong>: <code>search-studio-library</code>, <code>get-tool-details</code>, <code>find-patterns-by-context</code>, <code>suggest-contribution</code>, <code>submit-contribution</code>, <code>get-network-updates</code>, <code>get-builder-guidance</code>, <code>find-civic-data-endpoints</code>, <code>find-place-commons</code>, <code>search-prompt-seeds</code>, <code>get-prompt-seed</code>, <code>get-build-day-wall</code>, <code>share-to-build-day-wall</code></p>
+  <p><strong>{{TOOL_COUNT}} tools</strong>: {{TOOLS}}</p>
+  <p class="quiet">Two of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue) and <code>share-to-build-day-wall</code>. The rest only read.</p>
   <p><strong>8 prompts</strong>: <code>practice-guide</code>, <code>relational-builder-stance</code>, <code>build-day</code>, <code>design-neighborhood-tool</code>, <code>assess-relational-soil</code>, <code>create-builder-action-plan</code>, <code>remix-existing-tool</code>, <code>create-build-plan</code></p>
   <p><strong>12 resources</strong>: 9 methodology docs at <code>rtp://knowledge/*</code> (queried live from the commons) and 3 at <code>rtp://builder/*</code> — Relational Builder's principles, practices, and domain frames, generated from its source on every deploy</p>
 

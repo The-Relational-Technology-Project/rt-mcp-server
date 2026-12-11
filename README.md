@@ -29,28 +29,32 @@ The hosted endpoint is at **`https://mcp.relationaltechproject.org/mcp`**. For a
 
 Point your AI tool at the MCP endpoint. No API key, no signup.
 
+### Claude (the app or claude.ai)
+
+No config file. Open **Customize → Connectors**, choose **+ Add → Add custom connector**, name it *Relational Tech*, and paste `https://mcp.relationaltechproject.org/mcp`. Leave the sign-in fields empty. It then works in the browser, the desktop app, and on your phone. On a Team or Enterprise plan an owner adds it once under Organization settings → Connectors.
+
 ### Claude Code
 
-Add to your `.mcp.json` (or run `claude mcp add`):
+```bash
+claude mcp add --transport http relational-tech https://mcp.relationaltechproject.org/mcp
+```
+
+Or in a project's `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "relational-tech": {
-      "type": "streamable-http",
+      "type": "http",
       "url": "https://mcp.relationaltechproject.org/mcp"
     }
   }
 }
 ```
 
-### Claude Desktop
+### Cursor, Windsurf, Zed, Lovable, anything else MCP-compatible
 
-Settings → Developer → Edit Config, then add the same block above.
-
-### Cursor, Windsurf, Zed, anything else MCP-compatible
-
-Point it at `https://mcp.relationaltechproject.org/mcp` using Streamable HTTP transport.
+Add a remote server by URL: `https://mcp.relationaltechproject.org/mcp`, Streamable HTTP transport. Nothing to install.
 
 ### Once you're connected
 
@@ -144,7 +148,7 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 |---|---|
 | `/` | Landing page with connection instructions |
 | `/mcp` | MCP Streamable HTTP endpoint (what AI tools connect to) |
-| `/health` | Health check returning JSON status, version, and source |
+| `/health` | Health check returning JSON status, version, source, and the number of open sessions |
 
 ---
 
@@ -159,13 +163,21 @@ The server reads its commons connection from environment variables, all with sen
 | `PORT` | `3000` | HTTP port (most hosts set automatically) |
 | `RTP_MCP_TRANSPORT` | `http` | Set to `stdio` for local CLI mode |
 | `RTP_BUILDER_SITE_URL` | `https://relationalbuilder.org` | Where the Builder publishes `/knowledge/*.md` |
+| `RTP_MCP_SESSION_IDLE_MS` | `3600000` (one hour) | How long an unused session is kept before it is closed |
+| `RTP_MCP_MAX_SESSIONS` | `2000` | Ceiling on open sessions; the longest-idle one goes first |
 | `RTP_BUILDER_BRIDGE_URL` | the Builder project's `commons-bridge` function | The Builder's door for the wall, civic endpoints, and seeds |
 
 ---
 
 ## Deploying
 
-Standard Node 18+ HTTP server. `npm install && npm start` is all you need.
+Standard Node 20+ HTTP server: `npm install && npm run build && npm start`.
+
+`main` deploys to production. `npm test` builds the server, boots it on a spare port, and checks what clients depend on (the version, tool annotations, session handling, CORS, the landing page); CI runs it on every pull request and push to `main`.
+
+**Sessions live in memory.** A deploy or restart forgets them, and the server answers a forgotten session id with `404`, which is what tells an MCP client to start a new session by itself. Idle sessions close after an hour.
+
+**Releasing:** bump `version` in `package.json`. The server info, `/health`, and the landing page all read it. Adding a tool means adding its entry to `TOOL_META` in `index.ts` (a title, and whether it only reads); the tests fail without one.
 
 ### Railway
 
@@ -179,7 +191,7 @@ Standard Node 18+ HTTP server. `npm install && npm start` is all you need.
 2. Build: `npm install && npm run build`
 3. Start: `npm start`
 
-### Anywhere Node 18+
+### Anywhere Node 20+
 
 Respects `PORT`. No other configuration required.
 
@@ -197,7 +209,6 @@ Respects `PORT`. No other configuration required.
                                    │ read (anon key, RLS)
                           ┌────────▼────────┐
                           │ rt-mcp-server   │
-                          │ v0.7.0          │
                           │ (this repo)     │
                           │                 │
                           │ mcp.relational  │
