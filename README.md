@@ -58,7 +58,7 @@ Add a remote server by URL: `https://mcp.relationaltechproject.org/mcp`, Streama
 
 ### Once you're connected
 
-**Building a tool in your own stack?** Invoke the **`relational-builder-stance`** prompt. It loads the principles and working practices that [Relational Builder](https://relationalbuilder.org) builds by (the first build as the core loop alive, one seeded neighbor, every post opening a path to a person, a look that comes from the place) so Claude Code, Cursor, Lovable, or a plain chat builds from the same ground. The same text is available any time through `get-builder-guidance` and the `rtp://builder/*` resources.
+**Building a tool in your own stack?** Invoke the **`relational-builder-stance`** prompt. It loads the principles and working practices that [Relational Builder](https://relationalbuilder.org) builds by (the first build as the core loop alive, one seeded neighbor, every post opening a path to a person, a look that comes from the place) so Claude Code, Cursor, Lovable, or a plain chat builds from the same ground. The same text is available any time through `get-neighborhood-builder-guidance` and the `rtp://builder/*` resources.
 
 **At a community build day with your own tools?** Invoke **`build-day`** with the event code from the room's slide. Your AI sets the Builder stance, looks at what the room has shared (`get-build-day-wall`), pulls the city's live open data when the day has some (`find-civic-data-endpoints`), and when something works pins it to the room's demo wall (`share-to-build-day-wall`) next to the builds made in the Builder itself. Builders who would rather email can send the project to the build day inbox on the slide with the event code in the subject line, a link, and a screenshot; it lands on the same wall.
 
@@ -104,16 +104,24 @@ Three more resources at `rtp://builder/*` carry what Relational Builder's own AI
 | `rtp://builder/practice` | How Relational Builder builds: what counts as a build, the first build as the core loop, seed one neighbor, relational mechanics, easy for a neighbor, personality from the place, working with the person |
 | `rtp://builder/frames` | Domain frames (civic media, practice-first, relational, microgrants, deliberative) to layer on for particular shapes of project |
 
+### Start here: one front door
+
+| Tool | What It Does |
+|---|---|
+| `start-neighborhood-build` | Call first for any build or plan for a neighborhood, block, or community. Takes the idea and the place; returns the place's own commons if it has one, matching tools, recipes, stories, and seeds from other neighborhoods, and the principles and practices to build by |
+
+The server also sends MCP `instructions` in its initialize response, so clients that load tools lazily (Claude, Claude Code) know when to reach for it before any tool description is loaded.
+
 ### Tools (commons API)
 
 | Tool | What It Does |
 |---|---|
-| `search-studio-library` | Full-text ranked search across the commons (recipes, frameworks, methodology, references, tools, stories). Filterable by kind. |
-| `get-tool-details` | Full body + community notes + linked items for one item by name match |
-| `find-patterns-by-context` | Describe a builder's situation (with stage/need); returns matched commons items + stage-specific guidance |
-| `suggest-contribution` | Guided framework for shaping a builder's experience into a commons contribution |
-| `submit-contribution` | Send a confirmed draft to the steward review queue (nothing publishes without a human) |
-| `get-network-updates` | Recent activity across the relational tech network (from the Watcher feed) |
+| `search-neighborhood-library` | Semantic and full-text search across the commons (recipes, frameworks, methodology, references, tools, stories). Filterable by kind. |
+| `get-neighborhood-library-item` | Full body + community notes + linked items for one item by name match |
+| `find-neighborhood-patterns` | Describe a builder's situation (with stage/need); returns matched commons items + stage-specific guidance |
+| `draft-commons-contribution` | Guided framework for shaping a builder's experience into a commons contribution |
+| `submit-commons-contribution` | Send a confirmed draft to the steward review queue (nothing publishes without a human) |
+| `get-relational-tech-network-updates` | Recent activity across the relational tech network (from the Watcher feed) |
 
 ### Tools (Relational Builder bridge)
 
@@ -121,10 +129,10 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 
 | Tool | What It Does |
 |---|---|
-| `get-builder-guidance` | The `rtp://builder/*` documents as a tool call (`principles`, `practice`, `frames`, or `all`), for clients that only surface tools |
+| `get-neighborhood-builder-guidance` | The `rtp://builder/*` documents as a tool call (`principles`, `practice`, `frames`, or `all`), for clients that only surface tools |
 | `find-civic-data-endpoints` | A city's live open-data MCP endpoint (keyless, CORS-friendly, run by partner networks) and how to read it from an AI tool or a generated app |
 | `find-place-commons` | A place's own commons (a Knowy place pack): local knowledge kept by neighbors, with a design brief, real records, and live endpoints for a build |
-| `search-prompt-seeds` / `get-prompt-seed` | The seed library: plain-language prompts builders shared from Relational Builder, to grow a tool's own version elsewhere with the author credited |
+| `search-neighborhood-tool-seeds` / `get-neighborhood-tool-seed` | The seed library: plain-language prompts builders shared from Relational Builder, to grow a tool's own version elsewhere with the author credited |
 | `get-build-day-wall` | One community build day's demo wall, by event code |
 | `share-to-build-day-wall` | Pin a project to that wall from any tool, after the builder has seen the card and said yes |
 
@@ -176,6 +184,8 @@ Standard Node 20+ HTTP server: `npm install && npm run build && npm start`.
 `main` deploys to production. `npm test` builds the server, boots it on a spare port, and checks what clients depend on (the version, tool annotations, session handling, CORS, the landing page); CI runs it on every pull request and push to `main`.
 
 **Sessions live in memory.** A deploy or restart forgets them, and the server answers a forgotten session id with `404`, which is what tells an MCP client to start a new session by itself. Idle sessions close after an hour.
+
+**Renaming a tool:** add the old name to `LEGACY_TOOL_NAMES` in `index.ts`. Old names are not listed, but a call by one still runs. The v0.10.0 renames (`search-studio-library`, `get-tool-details`, `find-patterns-by-context`, `suggest-contribution`, `submit-contribution`, `get-network-updates`, `get-builder-guidance`, `search-prompt-seeds`, `get-prompt-seed`) are there now.
 
 **Releasing:** bump `version` in `package.json`. The server info, `/health`, and the landing page all read it. Adding a tool means adding its entry to `TOOL_META` in `index.ts` (a title, and whether it only reads); the tests fail without one.
 

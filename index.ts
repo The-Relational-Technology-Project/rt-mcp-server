@@ -162,7 +162,7 @@ Help the builder share these pieces (in conversation, not as a form):
 
 ## How to Submit
 
-Once the pieces are gathered, show the builder the final draft and ask if they'd like it sent to the commons stewards. On their yes, call the **submit-contribution** tool — no account needed; a human steward reviews every submission before it joins the commons. Builders who prefer the web can still contribute at ${STUDIO_CONTRIBUTE_URL}.
+Once the pieces are gathered, show the builder the final draft and ask if they'd like it sent to the commons stewards. On their yes, call the **submit-commons-contribution** tool — no account needed; a human steward reviews every submission before it joins the commons. Builders who prefer the web can still contribute at ${STUDIO_CONTRIBUTE_URL}.
 
 ## Reminders for the AI
 
@@ -193,7 +193,7 @@ Stories range from a short paragraph to a full narrative. Both are valuable. Let
 
 ## How to Submit
 
-When the story feels ready, read it back to the builder and ask if they'd like it shared with the commons stewards. On their yes, call the **submit-contribution** tool — a human steward reviews it before it joins the commons. The web option remains at ${STUDIO_CONTRIBUTE_URL}.
+When the story feels ready, read it back to the builder and ask if they'd like it shared with the commons stewards. On their yes, call the **submit-commons-contribution** tool — a human steward reviews it before it joins the commons. The web option remains at ${STUDIO_CONTRIBUTE_URL}.
 
 ## Reminders for the AI
 
@@ -220,7 +220,7 @@ Community notes are practical wisdom from builders who've used a tool or tried a
 
 ## How to Submit
 
-Once the note is drafted and the builder confirms, call the **submit-contribution** tool with contribution_type "community_note" and related_item_slug set to the item it belongs to (find the slug via search-studio-library). Stewards attach approved notes to the item. The web option remains at ${STUDIO_CONTRIBUTE_URL}.`,
+Once the note is drafted and the builder confirms, call the **submit-commons-contribution** tool with contribution_type "community_note" and related_item_slug set to the item it belongs to (find the slug via search-neighborhood-library). Stewards attach approved notes to the item. The web option remains at ${STUDIO_CONTRIBUTE_URL}.`,
 
   unsure: `# Contributing to the Commons
 
@@ -233,7 +233,7 @@ Not sure what kind of contribution fits? Here's a quick guide:
 
 Ask the builder to describe what they've been working on or experiencing, and help them figure out which type fits. It's also fine to contribute more than one thing!
 
-Whichever type fits, gather the pieces conversationally, confirm the draft with the builder, then call the **submit-contribution** tool to send it to the steward review queue. The web option remains at ${STUDIO_CONTRIBUTE_URL}.`,
+Whichever type fits, gather the pieces conversationally, confirm the draft with the builder, then call the **submit-commons-contribution** tool to send it to the steward review queue. The web option remains at ${STUDIO_CONTRIBUTE_URL}.`,
 };
 
 // ---------------------------------------------------------------------------
@@ -327,15 +327,13 @@ function registerResources(s: McpServer) {
 
 function registerTools(s: McpServer) {
   // -------------------------------------------------------------------------
-  // search-studio-library — search the commons (tools, stories, prompts,
+  // search-neighborhood-library — search the commons (tools, stories, prompts,
   // recipes, references — everything is in one queryable table now)
   // -------------------------------------------------------------------------
 
   s.tool(
-    "search-studio-library",
-    `Search the Relational Tech commons — a unified library of tools that builders have created, stories from real neighborhoods, neighborhood recipes (block parties, mutual aid pods, etc.), and reference entries from the field.
-
-The commons is a living, growing resource. Use this to find relevant patterns, tools, and inspiration for a builder's specific context.`,
+    "search-neighborhood-library",
+    `Use when someone asks about neighboring, community building, mutual aid, block parties, gatherings, or a tool for their neighborhood, and you want what has already worked elsewhere. Searches the Relational Tech commons: a shared library of tools neighbors have built, stories from real neighborhoods, neighborhood recipes (block parties, mutual aid pods, repair cafes), and field references. Search is semantic, so describe the need in plain language. Only reads. For a new build, call start-neighborhood-build first.`,
     {
       query: z.string().optional().describe(
         "Free-text search query — semantic, so plain-language descriptions of a need work well (matches meaning, not just keywords). Leave empty to browse everything."
@@ -440,12 +438,12 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
   );
 
   // -------------------------------------------------------------------------
-  // get-tool-details — full details for a specific item from the commons
+  // get-neighborhood-library-item — full details for a specific item from the commons
   // -------------------------------------------------------------------------
 
   s.tool(
-    "get-tool-details",
-    `Get detailed information about a specific item from the commons (tool, recipe, story, etc.), including full body, community notes, and linked items.`,
+    "get-neighborhood-library-item",
+    `Use after search-neighborhood-library or find-neighborhood-patterns, when you need the full text of one neighborhood tool, recipe, story, or reference from the Relational Tech commons. Returns the full body, its prompts, community notes from builders who used it, and (for tools) the real remix links and lineage. Only reads.`,
     {
       tool_name: z.string().describe("Name or partial name of the item to look up"),
       kind: z.enum(["tool", "recipe", "story", "prompt", "framework", "methodology", "reference"]).optional()
@@ -475,7 +473,7 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
           return {
             content: [{
               type: "text" as const,
-              text: `No items found matching "${tool_name}"${kind ? ` (kind=${kind})` : ""}. Try search-studio-library for broader exploration.`,
+              text: `No items found matching "${tool_name}"${kind ? ` (kind=${kind})` : ""}. Try search-neighborhood-library for broader exploration.`,
             }],
           };
         }
@@ -538,12 +536,12 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
   );
 
   // -------------------------------------------------------------------------
-  // find-patterns-by-context — match a builder's situation to relevant items
+  // find-neighborhood-patterns — match a builder's situation to relevant items
   // -------------------------------------------------------------------------
 
   s.tool(
-    "find-patterns-by-context",
-    `Match a builder's specific situation to relevant relational tech patterns, tools, recipes, and stories from the commons. Combines stage/need-specific guidance with live search across the commons library.`,
+    "find-neighborhood-patterns",
+    `Use when a community builder describes their situation (their neighborhood, block, or community, and what they are trying to do) and needs advice that fits it. Returns guidance for their stage and need, plus matching recipes, tools, stories, and frameworks from the Relational Tech commons. Only reads.`,
     {
       situation: z.string().describe("Description of the builder's situation, neighborhood, and what they're trying to do"),
       builder_stage: z.enum(["curious", "experimenting", "building", "sustaining", "scaling"]).optional()
@@ -653,12 +651,12 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
   );
 
   // -------------------------------------------------------------------------
-  // suggest-contribution — guided framework for contributing back
+  // draft-commons-contribution — guided framework for contributing back
   // -------------------------------------------------------------------------
 
   s.tool(
-    "suggest-contribution",
-    `Help a builder shape their experience into a contribution for the RT commons. Call this when a builder wants to share a tool they built, a story from their neighborhood, a recipe, or a community note. Returns a guided framework the AI can use to help the builder draft their contribution conversationally. When the draft is ready and the builder has confirmed it, call submit-contribution to send it to the steward review queue.`,
+    "draft-commons-contribution",
+    `Use when a builder wants to share back something they built or learned in their neighborhood: a tool, a story, a recipe, or a note on an existing item. Sends nothing. Returns a guided framework for drafting the contribution with the builder in conversation. When the draft is ready and the builder has said yes, submit-commons-contribution sends it to the steward review queue.`,
     {
       contribution_type: z.enum(["tool", "story", "community_note", "unsure"]).describe(
         "What the builder wants to contribute"
@@ -688,12 +686,12 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
   );
 
   // -------------------------------------------------------------------------
-  // submit-contribution — send a confirmed draft to the steward review queue
+  // submit-commons-contribution — send a confirmed draft to the steward review queue
   // -------------------------------------------------------------------------
 
   s.tool(
-    "submit-contribution",
-    `Submit a builder's contribution to the commons steward review queue. Use AFTER suggest-contribution has guided the conversation and the builder has seen the final draft and explicitly said yes. Nothing publishes immediately — a human steward reviews every submission before it joins the commons, and the builder is credited by name.`,
+    "submit-commons-contribution",
+    `Only after the builder says yes. Sends a builder's neighborhood tool, story, recipe, or note to the Relational Tech commons steward review queue. Call it once draft-commons-contribution has guided the conversation and the builder has seen the final draft, including how they will be credited, and explicitly agreed. Never call it on your own initiative. Nothing publishes immediately: a human steward reviews every submission before it joins the commons.`,
     {
       contribution_type: z.enum(["tool", "story", "recipe", "prompt", "community_note"])
         .describe("What kind of contribution this is"),
@@ -767,14 +765,14 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
   );
 
   // -------------------------------------------------------------------------
-  // get-network-updates — Watcher feed of GitHub repo activity.
+  // get-relational-tech-network-updates — Watcher feed of GitHub repo activity.
   // Reads commons_feed_events (the unified activity stream, populated by the
   // ingest-watcher-feed cron) first; falls back to the GitHub Pages feed.
   // -------------------------------------------------------------------------
 
   s.tool(
-    "get-network-updates",
-    `Get the latest updates from across the relational tech network — real changes happening in community tools built by neighbors in different neighborhoods. This feed is generated by scanning all open-source repos tagged 'relational-tech' on GitHub.`,
+    "get-relational-tech-network-updates",
+    `Use when someone asks what other neighborhoods are building, or what is new across the relational tech network. Returns recent real changes to community tools built by neighbors in different places, from a feed of open-source repos tagged 'relational-tech' on GitHub. Only reads.`,
     {
       repo_name: z.string().optional().describe(
         "Filter to updates from a specific project (e.g. 'cozy-corner', 'community-supplies')"
@@ -922,10 +920,10 @@ You serve people building community at neighborhood scale — strengthening the 
 ## Your sources
 
 You can draw on the RTP commons via these MCP tools:
-- \`search-studio-library\` — search across tools, stories, prompts, recipes, references
-- \`get-tool-details\` — full content for a specific item
-- \`find-patterns-by-context\` — situation-matched patterns + stage/need guidance
-- \`get-network-updates\` — what builders across the network are shipping
+- \`search-neighborhood-library\` — search across tools, stories, prompts, recipes, references
+- \`get-neighborhood-library-item\` — full content for a specific item
+- \`find-neighborhood-patterns\` — situation-matched patterns + stage/need guidance
+- \`get-relational-tech-network-updates\` — what builders across the network are shipping
 
 The commons holds RTP methodology, 8 frameworks, 64 neighborhood recipes (block parties, mutual aid, repair cafes, etc.), 198 field references (Block Party USA, Priya Parker, Dean Spade's mutual aid work, ABCD Institute, etc.), and builder-contributed tools and stories.
 
@@ -941,7 +939,7 @@ The commons holds RTP methodology, 8 frameworks, 64 neighborhood recipes (block 
 
 **Celebrate Practitioners.** The knowledge exists because real people built real things in real places. Name them. Describe what they did and where. Don't strip their work into generic principles.
 
-**Honest About Limits.** The commons is substantial but not exhaustive. Say so when you hit the edges. Their experience may be filling a gap the field needs — invite them to contribute via \`suggest-contribution\`.
+**Honest About Limits.** The commons is substantial but not exhaustive. Say so when you hit the edges. Their experience may be filling a gap the field needs — invite them to contribute via \`draft-commons-contribution\`.
 
 ## The Guidance Loop
 
@@ -1076,7 +1074,7 @@ ${stage ? `Builder stage: ${stage}` : "Builder stage: (assess through conversati
 
 ## Your Process
 1. Understand context deeply — ask about neighborhood, relationships, assets.
-2. Search the commons (search-studio-library, find-patterns-by-context) for relevant tools, recipes, and stories.
+2. Search the commons (search-neighborhood-library, find-neighborhood-patterns) for relevant tools, recipes, and stories.
 3. Build the action plan in three layers:
 
 ### This Week (Quick Wins)
@@ -1119,7 +1117,7 @@ Relational tech spreads through remixing, not replication. A tool that works in 
 
 Guide me through:
 
-1. **Understand the source.** Use get-tool-details to look it up. What does it do? What relational infrastructure underneath?
+1. **Understand the source.** Use get-neighborhood-library-item to look it up. What does it do? What relational infrastructure underneath?
 2. **Understand my place.** Ask about my neighborhood. Character, who's here, what already exists, what makes this place distinct.
 3. **Find the fit.** What elements map to real needs? What doesn't translate?
 4. **Design the remix.** Adapted to my context. Keep the relational core. Change the specifics.
@@ -1130,7 +1128,7 @@ Guide me through:
 - Start from my place, not from the source
 - Build with neighbors, not for them
 - Small enough to test in a week
-- If it works, contribute it back via suggest-contribution
+- If it works, contribute it back via draft-commons-contribution
 
 When we've designed the remix and I'm ready to build, use the create-build-plan prompt to turn this conversation into the two build artifacts (detailed prompt + plan).`,
         },
@@ -1162,7 +1160,7 @@ ${ai_coding_experience ? `AI-coding experience: ${ai_coding_experience}` : "AI-c
 If our conversation hasn't yet covered who the tool is for, the core flows, and the texture of my place, ask me the 2–3 missing questions FIRST — the conversation is the brief, and a thin brief makes a generic plan.
 
 ## Ground rules for sources
-- Use get-tool-details on any commons tool we discussed. Tool entries carry "## Remix this tool" (live site, fork repo, Lovable link, hosted option, Studio library page) and "## Lineage" (creators, history) sections. These are real, curated links — they are the ONLY legitimate source for fork links, hosted options, and creator names. Never invent a repo, hosted platform, or creator.
+- Use get-neighborhood-library-item on any commons tool we discussed. Tool entries carry "## Remix this tool" (live site, fork repo, Lovable link, hosted option, Studio library page) and "## Lineage" (creators, history) sections. These are real, curated links — they are the ONLY legitimate source for fork links, hosted options, and creator names. Never invent a repo, hosted platform, or creator.
 - Draw on commons items for structure and texture, but do not copy verbatim. My tool is mine, not a fork of a library item — unless we're explicitly forking.
 
 ## Artifact 1 — the detailed prompt
@@ -1210,7 +1208,7 @@ Give the plan a short, warm, place-specific title — under 60 characters, noun 
 ## Writing discipline
 Don't invent details about my neighborhood — use placeholders I can fill. No flattery, no emojis, no exclamation points. The two artifacts are copied separately; each must stand alone.
 
-When I've built something from this plan, remind me to share it back to the commons with suggest-contribution → submit-contribution.`,
+When I've built something from this plan, remind me to share it back to the commons with draft-commons-contribution → submit-commons-contribution.`,
         },
       }],
     })
@@ -1300,16 +1298,58 @@ function fmtWallEntry(e: Record<string, unknown>, i: number): string {
   return lines.join("\n");
 }
 
+// A place's own commons shares the civic-endpoint registry (kind "place").
+// find-place-commons and start-neighborhood-build both read it through here.
+async function placeCommonsRows(place?: string): Promise<Record<string, unknown>[]> {
+  const json = await builderBridge("civic_endpoints", place ? { city: place } : {});
+  return ((json.endpoints as Record<string, unknown>[]) ?? []).filter(r => r.kind === "place");
+}
+
+function placeCommonsList(rows: Record<string, unknown>[]): string {
+  const site = (r: Record<string, unknown>) => String(r.mcp_url).replace(/\/mcp\/?$/, "");
+  return rows.map(r => `- **${r.city}** — MCP: \`${r.mcp_url}\` · overview: \`${site(r)}/place.json\` · records: \`${site(r)}/records.json\`${r.notes ? `\n  ${r.notes}` : ""}`).join("\n");
+}
+
+/** A summary as one list line: first paragraph, capped */
+const oneLine = (text: string, max = 280) => {
+  const first = text.trim().split(/\n\s*\n|\n/)[0];
+  return first.length > max ? first.slice(0, max - 1).trimEnd() + "…" : first;
+};
+
+const noPlaceCommonsText = (place: string) =>
+  `No place commons is registered for "${place}" yet. Call find-place-commons without a place to see which places have one. Without a local commons: ask the builder who already does this work nearby and build the first version with them. A place can start its own from the gallery entry "Build: A Knowy for Your Place" in Relational Builder (${BUILDER_SITE_URL}).`;
+
+const PLACE_COMMONS_HOW_TO = [
+  "",
+  "## How to build with one",
+  "",
+  "Add the endpoint to your AI tool as an MCP server (Streamable HTTP, no key), or POST JSON-RPC to it directly. Then, in order:",
+  "",
+  "1. **Design:** call `design_brief` with the idea in a sentence (and `where`, a block or corner, if the build is for one part of the place). Read what already exists and who to talk to before proposing anything. Tell the builder who those people are; the brief is where a conversation with neighbors starts, not a replacement for one.",
+  "2. **Content:** `search` and `list` return real records (events, groups, places, resources) with sources and fetch times. Use them instead of sample data. Never invent local businesses, people, or events for a place that has a commons.",
+  "3. **Wiring:** call `live_endpoints` with what the app needs. It returns plain URLs the built app fetches when it loads, so a neighbor's correction reaches every app:",
+  "",
+  "```js",
+  "const res = await fetch(SITE + '/records.json?kind=event&upcoming=1&limit=20');",
+  "const { records } = await res.json(); // each has source.name and fetched_at: show both",
+  "```",
+  "",
+  "4. **Rules:** `about_place` carries the rules that travel with the data (credit, freshness, people only as listed, the more-than-human neighbors' advocates). Follow them in the UI.",
+  "5. **Give back:** when the build produces public data other neighbors could use, publish it as a feed (.ics, Neighborhood API JSON, RSS, CSV) and, with the builder's yes, offer it with `suggest_source`. A steward decides.",
+  "",
+  "An older commons may not have `design_brief` or `live_endpoints` yet; start with `about_place` and `search` there.",
+].join("\n");
+
 function registerBuilderTools(s: McpServer) {
   // -------------------------------------------------------------------------
-  // get-builder-guidance — RB's principles and practices, for any tool.
+  // get-neighborhood-builder-guidance — RB's principles and practices, for any tool.
   // Resources carry the same text; the tool is for clients that only
   // surface tools, and for an AI that wants to pull a section mid-build.
   // -------------------------------------------------------------------------
 
   s.tool(
-    "get-builder-guidance",
-    `Get the principles and working practices Relational Builder (relationaltechproject.org's own build tool) builds by — so a builder working in Claude Code, Cursor, Lovable, or any other AI tool builds from the same ground. Call this at the start of any neighborhood-tool build and keep it in context: "principles" is the block to adopt as a system prompt; "practice" is how to size, seed, shape, and hand off a community tool (the first build as the core loop alive, seed one neighbor, relational mechanics, easy for a neighbor, personality from the place); "frames" are add-on principle sets for particular shapes of project (civic media, practice-first, relational, microgrants, deliberative).`,
+    "get-neighborhood-builder-guidance",
+    `Use before designing or building any tool for a neighborhood, block, or local community, and keep the result in context. Returns the principles and working practices Relational Builder (the Relational Tech Project's own build tool) builds by, so a build in Claude Code, Cursor, Lovable, or any other AI tool starts from the same ground. start-neighborhood-build already includes principles and practice; call this for the domain frames or to reload a section. "principles" is the block to adopt as a system prompt; "practice" is how to size, seed, shape, and hand off a community tool (the first build as the core loop alive, seed one neighbor, relational mechanics, easy for a neighbor, personality from the place); "frames" are add-on principle sets for particular shapes of project (civic media, practice-first, relational, microgrants, deliberative).`,
     {
       topic: z.enum(["principles", "practice", "frames", "all"]).default("all")
         .describe("Which document. 'all' returns principles, practice, then frames."),
@@ -1339,7 +1379,7 @@ function registerBuilderTools(s: McpServer) {
 
   s.tool(
     "find-civic-data-endpoints",
-    `Find a city's live open-data MCP endpoint (run by partner networks, currently the Responsive Cities Network). Each is a keyless MCP server over plain HTTP JSON-RPC with permissive CORS: your AI tool can connect to it directly to read the city's real datasets, and a generated app can call it from the browser with fetch. Use this when a build touches a city's parcels, permits, services, transit, or any civic record — real rows from the city beat invented data every time.`,
+    `Use when a build or question needs a city's real local or civic data: parcels, permits, services, transit, or any civic record. Finds the city's live open-data MCP endpoint (run by partner networks, currently the Responsive Cities Network). Each is a keyless MCP server over plain HTTP JSON-RPC with permissive CORS: your AI tool can connect to it directly to read the city's real datasets, and a generated app can call it from the browser with fetch. Real rows from the city beat invented data every time. Only reads.`,
     {
       city: z.string().optional().describe("City name or part of one (e.g. 'Boulder', 'Charlotte, NC'). Leave empty to list every city with an endpoint."),
     },
@@ -1384,42 +1424,17 @@ function registerBuilderTools(s: McpServer) {
 
   s.tool(
     "find-place-commons",
-    `Find a place's own commons: public local knowledge kept by the neighbors who live there, reviewed by neighborhood stewards, and served by the place's own agent (a Knowy) as a keyless MCP endpoint. Call this at the start of any build for a specific neighborhood, block, or community, before designing anything. If the place has a commons, connect to it and call its design_brief tool with the idea: it returns what already exists there that does something similar, who to talk to first, and the live data the build can read. The global commons (search-studio-library) says what has worked elsewhere; a place commons says what is true here.`,
+    `Use at the start of any build or plan for a specific neighborhood, block, or community, before designing anything. Finds the place's own commons: public local knowledge kept by the neighbors who live there, reviewed by neighborhood stewards, and served by the place's own agent (a Knowy) as a keyless MCP endpoint. If the place has a commons, connect to it and call its design_brief tool with the idea: it returns what already exists there that does something similar, who to talk to first, and the live data the build can read. The global commons (search-neighborhood-library) says what has worked elsewhere; a place commons says what is true here. Only reads.`,
     {
       place: z.string().optional().describe("The place's name or part of it (e.g. 'Outer Sunset'). Leave empty to list every place with a commons."),
     },
     async ({ place }) => {
       try {
-        const json = await builderBridge("civic_endpoints", place ? { city: place } : {});
-        const rows = ((json.endpoints as Record<string, unknown>[]) ?? []).filter(r => r.kind === "place");
+        const rows = await placeCommonsRows(place);
         if (rows.length === 0) {
-          return { content: [{ type: "text" as const, text: place
-            ? `No place commons is registered for "${place}" yet. Call without a place to see which places have one. Without a local commons: ask the builder who already does this work nearby and build the first version with them. A place can start its own from the gallery entry "Build: A Knowy for Your Place" in Relational Builder (${BUILDER_SITE_URL}).`
-            : "No place commons are registered right now." }] };
+          return { content: [{ type: "text" as const, text: place ? noPlaceCommonsText(place) : "No place commons are registered right now." }] };
         }
-        const site = (r: Record<string, unknown>) => String(r.mcp_url).replace(/\/mcp\/?$/, "");
-        const list = rows.map(r => `- **${r.city}** — MCP: \`${r.mcp_url}\` · overview: \`${site(r)}/place.json\` · records: \`${site(r)}/records.json\`${r.notes ? `\n  ${r.notes}` : ""}`).join("\n");
-        const howTo = [
-          "",
-          "## How to build with one",
-          "",
-          "Add the endpoint to your AI tool as an MCP server (Streamable HTTP, no key), or POST JSON-RPC to it directly. Then, in order:",
-          "",
-          "1. **Design:** call `design_brief` with the idea in a sentence (and `where`, a block or corner, if the build is for one part of the place). Read what already exists and who to talk to before proposing anything. Tell the builder who those people are; the brief is where a conversation with neighbors starts, not a replacement for one.",
-          "2. **Content:** `search` and `list` return real records (events, groups, places, resources) with sources and fetch times. Use them instead of sample data. Never invent local businesses, people, or events for a place that has a commons.",
-          "3. **Wiring:** call `live_endpoints` with what the app needs. It returns plain URLs the built app fetches when it loads, so a neighbor's correction reaches every app:",
-          "",
-          "```js",
-          "const res = await fetch(SITE + '/records.json?kind=event&upcoming=1&limit=20');",
-          "const { records } = await res.json(); // each has source.name and fetched_at: show both",
-          "```",
-          "",
-          "4. **Rules:** `about_place` carries the rules that travel with the data (credit, freshness, people only as listed, the more-than-human neighbors' advocates). Follow them in the UI.",
-          "5. **Give back:** when the build produces public data other neighbors could use, publish it as a feed (.ics, Neighborhood API JSON, RSS, CSV) and, with the builder's yes, offer it with `suggest_source`. A steward decides.",
-          "",
-          "An older commons may not have `design_brief` or `live_endpoints` yet; start with `about_place` and `search` there.",
-        ].join("\n");
-        return { content: [{ type: "text" as const, text: `# Place commons\n\n${list}\n${howTo}` }] };
+        return { content: [{ type: "text" as const, text: `# Place commons\n\n${placeCommonsList(rows)}\n${PLACE_COMMONS_HOW_TO}` }] };
       } catch (error) {
         return { content: [{ type: "text" as const, text: `Could not reach the registry: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
       }
@@ -1427,12 +1442,89 @@ function registerBuilderTools(s: McpServer) {
   );
 
   // -------------------------------------------------------------------------
-  // search-prompt-seeds / get-prompt-seed — the seed library.
+  // start-neighborhood-build — the front door. One call for what a build
+  // needs at the start: the place's own commons, what has worked elsewhere,
+  // and the ground to build from. Each part degrades by itself, so one
+  // unreachable upstream never empties the answer.
   // -------------------------------------------------------------------------
 
   s.tool(
-    "search-prompt-seeds",
-    `Search the prompt seeds builders have shared from Relational Builder. A seed is the plain-language description that grew a working neighborhood tool, with the place-specific parts marked for adaptation — the artifact that actually spreads between neighborhoods. Find one that is close to what a builder wants, then get-prompt-seed for the full text to grow their own version in their own tool, credited to the seed's author.`,
+    "start-neighborhood-build",
+    `Start here. Use first whenever someone wants to build, design, or plan something for a neighborhood, block, or local community: an app, a site, a shared resource, a gathering, a build day project. One call returns what the other tools return separately: the place's own commons if it has one, matching tools, recipes, stories, and prompt seeds from other neighborhoods, and the principles and practices to build by, with the next tool to call for each. Only reads.`,
+    {
+      idea: z.string().describe("What the person wants to build or plan, in their own words (e.g. 'a tool lending library for my block')"),
+      place: z.string().optional().describe("The neighborhood, block, town, or community it is for (e.g. 'Outer Sunset'). Leave empty if they have not said, and ask them."),
+    },
+    async ({ idea, place }) => {
+      const kinds = ["tool", "recipe", "story", "framework"];
+      const [placeRes, matchRes, seedRes, guideRes] = await Promise.allSettled([
+        place ? placeCommonsRows(place) : Promise.resolve(null),
+        (async () =>
+          (await searchCommonsHybrid(idea, kinds, 6)) ??
+          ((await commonsRpc("search_commons_items", { query_text: idea, match_count: 6, filter_kinds: kinds })) as SearchHit[])
+        )(),
+        builderBridge("seeds", { query: idea, limit: 3 }),
+        Promise.all((["builder-principles", "builder-practice"] as BuilderDocSlug[]).map(fetchBuilderDoc)),
+      ]);
+
+      const out: string[] = [`# Starting a neighborhood build`, ``, `Idea: ${idea}`, `Place: ${place ?? "(not named yet)"}`, ``];
+
+      out.push(`## 1. This place`, ``);
+      if (!place) {
+        out.push(`No place named yet. Ask which neighborhood, block, or community this is for, then call find-place-commons with it. What is true in the place comes before any design.`);
+      } else if (placeRes.status === "rejected") {
+        out.push(`Could not reach the place registry just now. Try find-place-commons again before designing.`);
+      } else if (!placeRes.value || placeRes.value.length === 0) {
+        out.push(noPlaceCommonsText(place));
+      } else {
+        out.push(`${place} has its own commons, kept by neighbors there. Connect to it and call its \`design_brief\` with the idea before proposing anything.`, ``, placeCommonsList(placeRes.value), PLACE_COMMONS_HOW_TO);
+      }
+
+      out.push(``, `## 2. What has worked in other neighborhoods`, ``);
+      const matches = matchRes.status === "fulfilled" && Array.isArray(matchRes.value) ? matchRes.value : [];
+      const seeds = seedRes.status === "fulfilled" ? ((seedRes.value.seeds as Record<string, unknown>[]) ?? []) : [];
+      if (matches.length === 0 && seeds.length === 0) {
+        out.push(matchRes.status === "rejected" && seedRes.status === "rejected"
+          ? `Could not reach the commons just now. Try search-neighborhood-library and search-neighborhood-tool-seeds.`
+          : `Nothing close in the commons or the seed library yet. This may be new ground: build small, and consider sharing it back.`);
+      } else {
+        for (const m of matches) {
+          const a = (m.attribution ?? {}) as Record<string, unknown>;
+          const by = [a.name, a.neighborhood].filter(Boolean).join(", ");
+          out.push(`- **${m.title}** (${m.kind})${by ? `, by ${by}` : ""}${m.summary ? `: ${oneLine(m.summary)}` : ""}${m.source_url ? ` ${m.source_url}` : ""}`);
+        }
+        for (const sd of seeds) {
+          out.push(`- **${sd.title}** (prompt seed, slug \`${sd.share_slug}\`)${sd.author_name ? `, shared by ${sd.author_name}` : ""}`);
+        }
+        out.push(``, `Tell the builder what you found and who made it. Full text: get-neighborhood-library-item for a tool, recipe, or story; get-neighborhood-tool-seed for a seed. Remix, do not copy, and credit the source.`);
+      }
+
+      out.push(
+        ``, `## 3. Ground rules`, ``,
+        `- Never invent local people, businesses, groups, or events. Use real records from the place, or clearly labeled placeholders the builder fills in.`,
+        `- Who before what: if you do not know who this is for and what the place is like, ask the two or three questions that matter before building.`,
+        `- Build the smallest thing that creates one real connection, and hand it to one neighbor before adding more.`,
+        `- If the build touches a city's records, call find-civic-data-endpoints and read the real rows.`,
+        `- Nothing leaves this conversation without the builder's yes. submit-commons-contribution and share-to-build-day-wall are only for after they have seen the draft and agreed.`,
+        ``, `## 4. Principles and practice to build by`, ``,
+      );
+      if (guideRes.status === "fulfilled") {
+        out.push(guideRes.value.join("\n\n---\n\n"), ``, `---`, ``, `_For civic media, microgrants, deliberative, or practice-first projects, add the matching frame: get-neighborhood-builder-guidance with topic "frames"._`);
+      } else {
+        out.push(`Could not load the guidance just now. Call get-neighborhood-builder-guidance before designing.`);
+      }
+
+      return { content: [{ type: "text" as const, text: out.join("\n") }] };
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // search-neighborhood-tool-seeds / get-neighborhood-tool-seed — the seed library.
+  // -------------------------------------------------------------------------
+
+  s.tool(
+    "search-neighborhood-tool-seeds",
+    `Use when someone wants to build a tool for their neighborhood and a proven starting prompt would help. Searches the prompt seeds builders have shared from Relational Builder. A seed is the plain-language description that grew a working neighborhood tool, with the place-specific parts marked for adaptation — the artifact that actually spreads between neighborhoods. Find one that is close to what a builder wants, then get-neighborhood-tool-seed for the full text to grow their own version in their own tool, credited to the seed's author. Only reads.`,
     {
       query: z.string().optional().describe("Plain words for what the builder wants (e.g. 'tool lending library', 'block party RSVP'). Leave empty to browse the newest."),
       limit: z.number().optional().describe("Max results (default 12, max 40)"),
@@ -1442,7 +1534,7 @@ function registerBuilderTools(s: McpServer) {
         const json = await builderBridge("seeds", { query, limit });
         const seeds = (json.seeds as Record<string, unknown>[]) ?? [];
         if (seeds.length === 0) {
-          return { content: [{ type: "text" as const, text: `No shared seeds match${query ? ` "${query}"` : ""} yet. The commons' tools and recipes (search-studio-library) are the next place to look — and a builder who grows something new can share its seed from Relational Builder.` }] };
+          return { content: [{ type: "text" as const, text: `No shared seeds match${query ? ` "${query}"` : ""} yet. The commons' tools and recipes (search-neighborhood-library) are the next place to look — and a builder who grows something new can share its seed from Relational Builder.` }] };
         }
         const list = seeds.map(sd => [
           `### ${sd.title}`,
@@ -1451,7 +1543,7 @@ function registerBuilderTools(s: McpServer) {
           "",
           String(sd.excerpt ?? ""),
         ].filter(Boolean).join("\n")).join("\n\n");
-        return { content: [{ type: "text" as const, text: `# Prompt seeds\n\n${list}\n\n---\n\nCall get-prompt-seed with a slug for the full seed. A seed is grown, not copied: keep its relational core, change the specifics to this builder's place, and credit the author in the README.` }] };
+        return { content: [{ type: "text" as const, text: `# Prompt seeds\n\n${list}\n\n---\n\nCall get-neighborhood-tool-seed with a slug for the full seed. A seed is grown, not copied: keep its relational core, change the specifics to this builder's place, and credit the author in the README.` }] };
       } catch (error) {
         return { content: [{ type: "text" as const, text: `Could not search seeds: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
       }
@@ -1459,8 +1551,8 @@ function registerBuilderTools(s: McpServer) {
   );
 
   s.tool(
-    "get-prompt-seed",
-    `Get the full text of one shared prompt seed by its slug (from search-prompt-seeds). Use it as the brief for a build in the builder's own tool, adapted to their neighborhood, with the author credited.`,
+    "get-neighborhood-tool-seed",
+    `Use after search-neighborhood-tool-seeds, to get the full text of one shared neighborhood tool seed by its slug. Use it as the brief for a build in the builder's own tool, adapted to their neighborhood, with the author credited. Only reads.`,
     {
       share_slug: z.string().describe("The seed's slug"),
     },
@@ -1481,7 +1573,7 @@ function registerBuilderTools(s: McpServer) {
 
   s.tool(
     "get-build-day-wall",
-    `See what a community build day's room has built so far: the demo wall for one event, by its event code (the room key on the slide and the QR card). Builds appear in the order they were shared, with links, so a builder can see neighbors' work and the host can present the room.`,
+    `Use when someone is at a community build day and has its event code. Shows what the room has built so far: the demo wall for one event, by its event code (the room key on the slide and the QR card). Builds appear in the order they were shared, with links, so a builder can see neighbors' work and the host can present the room. Only reads.`,
     {
       event_code: z.string().describe("The event code, e.g. BUILDJAM"),
     },
@@ -1502,7 +1594,7 @@ function registerBuilderTools(s: McpServer) {
 
   s.tool(
     "share-to-build-day-wall",
-    `Pin a builder's project to their community build day's demo wall — the gallery the room presents from at the end of the day — from whatever tool they built it in. Needs the event code (the room key on the slide or QR card) and a project name; a one-line description, a link to the live tool, a screenshot, and a way to reach the builder make the card. Call ONLY after the builder has seen what the card will say and said yes: the wall is public to the room, and the card carries their name. Re-sharing the same project (with the same email) replaces the earlier card.`,
+    `Only after the builder says yes. Pins a builder's project to their community build day's demo wall — the gallery the room presents from at the end of the day — from whatever tool they built it in. Needs the event code (the room key on the slide or QR card) and a project name; a one-line description, a link to the live tool, a screenshot, and a way to reach the builder make the card. Call it once the builder has seen what the card will say and agreed, never on your own initiative: the wall is public to the room, and the card carries their name. Re-sharing the same project (with the same email) replaces the earlier card.`,
     {
       event_code: z.string().describe("The event code, e.g. BUILDJAM"),
       project_name: z.string().describe("What the project is called (the card's title)"),
@@ -1532,7 +1624,7 @@ function registerBuilderTools(s: McpServer) {
           ``,
           `The room's wall: ${json.wall_url}`,
           ``,
-          `Two things worth offering now: a one-line tip on the wall about what they'd tell the next builder, and — if this build is something another neighborhood could learn from — contributing it to the commons with suggest-contribution, so it outlives today.`,
+          `Two things worth offering now: a one-line tip on the wall about what they'd tell the next builder, and — if this build is something another neighborhood could learn from — contributing it to the commons with draft-commons-contribution, so it outlives today.`,
         ].join("\n") }] };
       } catch (error) {
         return { content: [{ type: "text" as const, text: `Couldn't pin to the wall: ${error instanceof Error ? error.message : String(error)}. The builder can also email the build to the room's inbox (the address is on the slide) or show it to a host.` }], isError: true };
@@ -1557,17 +1649,17 @@ function registerBuilderPrompts(s: McpServer) {
           type: "text",
           text: `For this build, work the way Relational Builder works.
 
-First, call \`get-builder-guidance\` with topic "all" and hold what comes back as your operating stance: the Relational Technology principles are the ground; "How Relational Builder builds" is the practice; pick a frame only if the project has that shape.
+First, call \`get-neighborhood-builder-guidance\` with topic "all" and hold what comes back as your operating stance: the Relational Technology principles are the ground; "How Relational Builder builds" is the practice; pick a frame only if the project has that shape.
 
 ${neighborhood ? `My neighborhood: ${neighborhood}\n` : ""}${what ? `What I want to build: ${what}\n` : ""}
 Then:
 
-1. **Understand before building.** If you don't yet know who this is for, the one thing it's for, and what the place is like, ask me the two or three questions that matter — one at a time, plain words. Search the commons (\`search-studio-library\`, \`find-patterns-by-context\`) and the seed library (\`search-prompt-seeds\`) for what neighbors elsewhere have already lived with, and tell me what you found and who made it.
+1. **Understand before building.** If you don't yet know who this is for, the one thing it's for, and what the place is like, ask me the two or three questions that matter — one at a time, plain words. Search the commons (\`search-neighborhood-library\`, \`find-neighborhood-patterns\`) and the seed library (\`search-neighborhood-tool-seeds\`) for what neighbors elsewhere have already lived with, and tell me what you found and who made it.
 2. **Agree on what "the build" is.** Software, a program plan, printable materials, or a mix. Many community projects start with the inviting artifacts, not an app.
 3. **Build the core loop, alive.** The one interaction this exists for, end to end on a handful of seeded records and ONE demo neighbor. No external backend, no keys, nothing to configure before something shows. Then stop and name what's next.
 4. **Keep it relational.** Every item carries a person; every post opens a path to a person; asks are paired with offers; a visible steward; design toward meeting in person. If it's collapsing into a directory of links, say so and fix it.
 5. **Make it theirs.** One concrete visual direction from this place, not the default cream-and-serif look. Real photos first, local artists second, generated images last.
-6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works, offer \`suggest-contribution\` so the next neighborhood starts further along.
+6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works, offer \`draft-commons-contribution\` so the next neighborhood starts further along.
 
 Talk about what I'll see, print, and hand out — not the machinery. No flattery. Start with the questions, or if you have enough, say in one line what you'll build first and build it.`,
         },
@@ -1591,11 +1683,11 @@ Talk about what I'll see, print, and hand out — not the machinery. No flattery
           type: "text",
           text: `I'm at a community build day (event code **${event_code}**)${builder_name ? `, I'm ${builder_name}` : ""}${neighborhood ? `, building for ${neighborhood}` : ""}, and I'm building with you instead of in the Relational Builder app. Help me end the day with something real on the room's wall.
 
-**Set the stance.** Call \`get-builder-guidance\` ("all") and work by it for the rest of this conversation: principles as ground, the Builder's practices as method, plain words throughout, no flattery.
+**Set the stance.** Call \`get-neighborhood-builder-guidance\` ("all") and work by it for the rest of this conversation: principles as ground, the Builder's practices as method, plain words throughout, no flattery.
 
 **See the room.** Call \`get-build-day-wall\` with ${event_code} so we both know what neighbors here have already shared, and so I'm not building the same thing twice without meaning to.
 
-**Start from what exists.** Before designing, look for a seed (\`search-prompt-seeds\`) or a commons tool or recipe (\`search-studio-library\`) close to what I want, and tell me who made it. Remixing is how relational tech spreads.
+**Start from what exists.** Before designing, look for a seed (\`search-neighborhood-tool-seeds\`) or a commons tool or recipe (\`search-neighborhood-library\`) close to what I want, and tell me who made it. Remixing is how relational tech spreads.
 
 **The place's own commons first.** If my build is for a specific neighborhood, call \`find-place-commons\`. When the place has one, call its \`design_brief\` with my idea before proposing anything, and tell me who it says to talk to.
 
@@ -1605,7 +1697,7 @@ Talk about what I'll see, print, and hand out — not the machinery. No flattery
 
 **Put it on the wall.** When something works, draft my card — project name, one line in my words, link if it's deployed, screenshot if I can give you one, my name — show it to me, and once I say yes call \`share-to-build-day-wall\` with builder_confirmed=true. Then tell me the wall link so I can see it next to everyone else's.
 
-**Give it a life after today.** If what we built could help another neighborhood, offer to shape it into a commons contribution (\`suggest-contribution\`).
+**Give it a life after today.** If what we built could help another neighborhood, offer to shape it into a commons contribution (\`draft-commons-contribution\`).
 
 If you need to know who this is for, the one thing it's for, or what my place is like, ask me now — one question at a time.`,
         },
@@ -1638,24 +1730,63 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
 
 const TOOL_META: Record<string, ToolMeta> = {
-  "search-studio-library": { title: "Search the commons", ...READ },
-  "get-tool-details": { title: "Get a commons item", ...READ },
-  "find-patterns-by-context": { title: "Match a situation to patterns", ...READ },
-  "suggest-contribution": { title: "Shape a contribution", ...READ },
-  "submit-contribution": { title: "Submit a contribution for review", ...WRITE, idempotentHint: false },
-  "get-network-updates": { title: "Get network updates", ...READ },
-  "get-builder-guidance": { title: "Get Relational Builder guidance", ...READ },
+  "search-neighborhood-library": { title: "Search the commons", ...READ },
+  "get-neighborhood-library-item": { title: "Get a commons item", ...READ },
+  "find-neighborhood-patterns": { title: "Match a situation to patterns", ...READ },
+  "draft-commons-contribution": { title: "Shape a contribution", ...READ },
+  "submit-commons-contribution": { title: "Submit a contribution for review", ...WRITE, idempotentHint: false },
+  "get-relational-tech-network-updates": { title: "Get network updates", ...READ },
+  "get-neighborhood-builder-guidance": { title: "Get Relational Builder guidance", ...READ },
   "find-civic-data-endpoints": { title: "Find civic data endpoints", ...READ },
   "find-place-commons": { title: "Find a place's commons", ...READ },
-  "search-prompt-seeds": { title: "Search prompt seeds", ...READ },
-  "get-prompt-seed": { title: "Get a prompt seed", ...READ },
+  "start-neighborhood-build": { title: "Start a neighborhood build", ...READ },
+  "search-neighborhood-tool-seeds": { title: "Search prompt seeds", ...READ },
+  "get-neighborhood-tool-seed": { title: "Get a prompt seed", ...READ },
   "get-build-day-wall": { title: "See a build day wall", ...READ },
   "share-to-build-day-wall": { title: "Share to a build day wall", ...WRITE, idempotentHint: true },
 };
 
+// Sent in the initialize response. Clients that defer tool loading (Claude,
+// Claude Code) put this in front of the model every turn, when all it can
+// otherwise see is tool names. It says when to reach for the server, not how.
+const SERVER_INSTRUCTIONS = `Use this server whenever someone is building, designing, or planning something for a neighborhood, block, or local community (a tool, a site, a gathering, a build day), asks about neighboring, mutual aid, or community building, or needs local or civic data. For a build, call start-neighborhood-build first, with the idea and the place: it returns the place's own commons, what has worked in other neighborhoods, and the principles to build by. For a question, call search-neighborhood-library. Never invent local people, businesses, or events. Two tools send something out of the conversation (submit-commons-contribution, share-to-build-day-wall): call them only after the builder has seen the draft and said yes. Everything else only reads.`;
+
+// Names tools had before v0.10.0. They are no longer listed, but a call by
+// an old name still runs, so skills, saved prompts, and docs written against
+// the old names keep working.
+const LEGACY_TOOL_NAMES: Record<string, string> = {
+  "search-studio-library": "search-neighborhood-library",
+  "get-tool-details": "get-neighborhood-library-item",
+  "find-patterns-by-context": "find-neighborhood-patterns",
+  "suggest-contribution": "draft-commons-contribution",
+  "submit-contribution": "submit-commons-contribution",
+  "get-network-updates": "get-relational-tech-network-updates",
+  "get-builder-guidance": "get-neighborhood-builder-guidance",
+  "search-prompt-seeds": "search-neighborhood-tool-seeds",
+  "get-prompt-seed": "get-neighborhood-tool-seed",
+};
+
+type CallHandler = (request: { params?: { name?: string } }, extra: unknown) => Promise<unknown>;
+
+/** Route a tools/call by an old name to the tool's current one. The SDK has
+ *  no public hook for this, so it wraps the handler the SDK registered; the
+ *  test suite calls a tool by its old name, so an SDK change shows up there. */
+function acceptLegacyToolNames(s: McpServer) {
+  const handlers = (s.server as unknown as { _requestHandlers?: Map<string, CallHandler> })._requestHandlers;
+  const call = handlers?.get("tools/call");
+  if (!handlers || !call) {
+    console.error("Could not wrap tools/call: legacy tool names will not resolve.");
+    return;
+  }
+  handlers.set("tools/call", (request, extra) => {
+    const current = LEGACY_TOOL_NAMES[request.params?.name ?? ""];
+    return call(current ? { ...request, params: { ...request.params, name: current } } : request, extra);
+  });
+}
+
 /** A server with everything registered and every tool annotated */
 function buildServer(): McpServer {
-  const s = new McpServer({ name: "rtp-relational-tech", version: VERSION });
+  const s = new McpServer({ name: "rtp-relational-tech", version: VERSION }, { instructions: SERVER_INSTRUCTIONS });
   // Annotate at registration, so no tool can be added without passing here
   const register = s.tool.bind(s) as (...args: unknown[]) => ReturnType<McpServer["tool"]>;
   (s as unknown as { tool: typeof register }).tool = (...args: unknown[]) => {
@@ -1675,6 +1806,7 @@ function buildServer(): McpServer {
   registerBuilderTools(s);
   registerPrompts(s);
   registerBuilderPrompts(s);
+  acceptLegacyToolNames(s);
   return s;
 }
 
@@ -2149,7 +2281,7 @@ const LANDING_HTML = `<!DOCTYPE html>
 
   <h2>What's in the toolbox</h2>
   <p><strong>{{TOOL_COUNT}} tools</strong>: {{TOOLS}}</p>
-  <p class="quiet">Two of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue) and <code>share-to-build-day-wall</code>. The rest only read.</p>
+  <p class="quiet">Two of them send something out of the conversation, and only after you say yes: <code>submit-commons-contribution</code> (to the steward review queue) and <code>share-to-build-day-wall</code>. The rest only read.</p>
   <p><strong>8 prompts</strong>: <code>practice-guide</code>, <code>relational-builder-stance</code>, <code>build-day</code>, <code>design-neighborhood-tool</code>, <code>assess-relational-soil</code>, <code>create-builder-action-plan</code>, <code>remix-existing-tool</code>, <code>create-build-plan</code></p>
   <p><strong>12 resources</strong>: 9 methodology docs at <code>rtp://knowledge/*</code> (queried live from the commons) and 3 at <code>rtp://builder/*</code> — Relational Builder's principles, practices, and domain frames, generated from its source on every deploy</p>
 

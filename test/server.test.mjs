@@ -63,7 +63,7 @@ test("every tool has a title and says whether it only reads", async () => {
   const { sid } = await openSession();
   const list = await body(await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": sid }));
   const tools = list.result.tools;
-  assert.ok(tools.length >= 13);
+  assert.ok(tools.length >= 14);
   for (const t of tools) {
     assert.ok(t.title, `${t.name} has no title`);
     assert.equal(typeof t.annotations?.readOnlyHint, "boolean", `${t.name} has no readOnlyHint`);
@@ -71,7 +71,40 @@ test("every tool has a title and says whether it only reads", async () => {
     assert.ok(t.name.length <= 64);
   }
   const writers = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
-  assert.deepEqual(writers, ["share-to-build-day-wall", "submit-contribution"]);
+  assert.deepEqual(writers, ["share-to-build-day-wall", "submit-commons-contribution"]);
+});
+
+test("initialize tells the client when to use this server", async () => {
+  const { init } = await openSession();
+  const text = init.result.instructions ?? "";
+  assert.match(text, /neighborhood/);
+  assert.match(text, /start-neighborhood-build/);
+  assert.ok(text.length < 1200, "instructions sit in every turn: keep them short");
+});
+
+test("tool names carry the domain, and the front door is listed", async () => {
+  const { sid } = await openSession();
+  const list = await body(await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": sid }));
+  const names = list.result.tools.map((t) => t.name);
+  assert.ok(names.includes("start-neighborhood-build"));
+  for (const old of ["search-studio-library", "get-tool-details", "suggest-contribution", "get-prompt-seed"]) {
+    assert.ok(!names.includes(old), `${old} should no longer be listed`);
+  }
+  for (const t of list.result.tools.filter((t) => !t.annotations.readOnlyHint)) {
+    assert.match(t.description, /^Only after the builder says yes/, `${t.name} must open with the consent rule`);
+  }
+});
+
+test("a call by a tool's old name still runs", async () => {
+  const { sid } = await openSession();
+  const call = (name) => rpc({
+    jsonrpc: "2.0", id: 6, method: "tools/call",
+    params: { name, arguments: { contribution_type: "story", context: "we held a block party" } },
+  }, { "mcp-session-id": sid }).then(body);
+  const [old, current] = [await call("suggest-contribution"), await call("draft-commons-contribution")];
+  assert.ok(!old.result.isError);
+  assert.match(old.result.content[0].text, /Builder Story/);
+  assert.equal(old.result.content[0].text, current.result.content[0].text);
 });
 
 test("a session id the server does not know gets 404, so clients start over", async () => {
