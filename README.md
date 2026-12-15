@@ -137,6 +137,7 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 | `get-studio-item` | One studio shelf item in full, by id |
 | `offer-to-studio` | Offer an example, tool, recipe, prompt, or story to a studio's shelf. It lands in the Studio Admin's "Offered by members" list in Relational Builder; a person approves it or doesn't. Needs a live build day code from the studio |
 | `get-repo-norms` | What a relational tech repo carries (README, `.reltech.yml` lineage, license, no personal data, opt-in ways to be found, `.mcp.json`), for the AI already in the repo to apply. In a room: that studio's lineage lines, plus any shelf item the studio tagged `repo-norms` |
+| `find-builders` | Who else is building this, or near here, from the network watcher's public directory (`updates.relationaltechproject.org/projects.json`). A contact appears only for builders who put a `connect:` block in their own `.reltech.yml`; everyone else is a link to a public repo. No profiles, no relayed messages |
 
 ### Rooms: one address per studio or build day
 
@@ -193,6 +194,7 @@ The server reads its commons connection from environment variables, all with sen
 | `RTP_BUILDER_SITE_URL` | `https://relationalbuilder.org` | Where the Builder publishes `/knowledge/*.md` |
 | `RTP_MCP_SESSION_IDLE_MS` | `3600000` (one hour) | How long an unused session is kept before it is closed |
 | `RTP_MCP_MAX_SESSIONS` | `2000` | Ceiling on open sessions; the longest-idle one goes first |
+| `RTP_DIRECTORY_URL` | `https://updates.relationaltechproject.org/projects.json` | The network watcher's project directory, read by `find-builders` |
 | `RTP_BUILDER_BRIDGE_URL` | the Builder project's `commons-bridge` function | The Builder's door for walls, rooms, civic endpoints, and seeds |
 
 ---

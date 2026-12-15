@@ -30,6 +30,14 @@ const bridge = createServer((req, res) => {
   // It doubles as the Builder's site, for the one document the tests read
   if (req.method === "GET") {
     if (req.url === "/knowledge/builder-repo-norms.md") { res.writeHead(200, { "content-type": "text/markdown" }); return res.end("# Repo norms for relational tech\n\nA README a neighbor can read."); }
+    if (req.url === "/projects.json") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ projects: [
+        { name: "Sunset Tool Shed", full_name: "a/shed", url: "https://github.com/a/shed", description: "A tool lending library", neighborhood: "Outer Sunset", tags: ["lending"], connect: { reach: "maria@example.org", reach_kind: "email", name: "Maria", about: "Ask about late returns" } },
+        { name: "Fix-it Shelf", full_name: "b/fixit", url: "https://github.com/b/fixit", description: "Tool lending for one block" },
+        { name: "Block Calendar", full_name: "c/cal", url: "https://github.com/c/cal", description: "Events" },
+      ] }));
+    }
     res.writeHead(404); return res.end("nope");
   }
   let raw = "";
@@ -78,7 +86,7 @@ before(async () => {
   await new Promise((r) => bridge.listen(BRIDGE_PORT, "127.0.0.1", r));
   child = spawn(process.execPath, ["dist/index.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(PORT), RTP_MCP_TRANSPORT: "http", RTP_BUILDER_BRIDGE_URL: `http://127.0.0.1:${BRIDGE_PORT}`, RTP_BUILDER_SITE_URL: `http://127.0.0.1:${BRIDGE_PORT}` },
+    env: { ...process.env, PORT: String(PORT), RTP_MCP_TRANSPORT: "http", RTP_BUILDER_BRIDGE_URL: `http://127.0.0.1:${BRIDGE_PORT}`, RTP_BUILDER_SITE_URL: `http://127.0.0.1:${BRIDGE_PORT}`, RTP_DIRECTORY_URL: `http://127.0.0.1:${BRIDGE_PORT}/projects.json` },
     stdio: "ignore",
   });
   for (let i = 0; i < 50; i++) {
@@ -106,7 +114,7 @@ test("every tool has a title and says whether it only reads", async () => {
   const { sid } = await openSession();
   const list = await body(await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": sid }));
   const tools = list.result.tools;
-  assert.ok(tools.length >= 18);
+  assert.ok(tools.length >= 19);
   for (const t of tools) {
     assert.ok(t.title, `${t.name} has no title`);
     assert.equal(typeof t.annotations?.readOnlyHint, "boolean", `${t.name} has no readOnlyHint`);
@@ -231,4 +239,14 @@ test("repo norms come with the room's lineage and the studio's own norms", async
   assert.match(text, /studio: "test"/);
   assert.match(text, /Built at Build Jam/);
   assert.match(text, /Name the repo after the place/);
+});
+
+test("find-builders gives a contact only for people who asked to be reachable", async () => {
+  const { sid } = await openSession();
+  const text = (await call(sid, "find-builders", { about: "tool lending" })).content[0].text;
+  assert.match(text, /Asked to be reachable[\s\S]*Sunset Tool Shed[\s\S]*maria@example.org/);
+  assert.match(text, /have not asked to be contacted[\s\S]*Fix-it Shelf/);
+  assert.doesNotMatch(text, /Block Calendar/);
+  const only = (await call(sid, "find-builders", { about: "tool lending", reachable_only: true })).content[0].text;
+  assert.doesNotMatch(only, /Fix-it Shelf/);
 });

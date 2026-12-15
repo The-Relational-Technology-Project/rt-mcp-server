@@ -1305,6 +1305,31 @@ async function fetchRoom(key: string, fresh = false): Promise<RoomView> {
   return view;
 }
 
+// The network watcher's public project directory (repo: watcher). `connect`
+// is on a project only when its builder put a connect: block in their own
+// .reltech.yml: that block is the whole of the opt-in.
+const DIRECTORY_URL = process.env.RTP_DIRECTORY_URL ?? "https://updates.relationaltechproject.org/projects.json";
+
+interface DirectoryProject {
+  name: string; full_name: string; url: string; description?: string; neighborhood?: string; builder?: string;
+  tags?: string[]; interests?: string[];
+  lineage?: { remixed_from?: string; studio?: string; studio_name?: string };
+  place?: { label: string; lat: number; lng: number };
+  connect?: { reach: string; reach_kind: string; name?: string; about?: string; open_to?: string[] };
+}
+
+let directoryCache: { projects: DirectoryProject[]; at: number } | null = null;
+
+async function fetchDirectory(): Promise<{ projects: DirectoryProject[] }> {
+  if (directoryCache && Date.now() - directoryCache.at < 10 * 60 * 1000) return directoryCache;
+  const res = await fetch(DIRECTORY_URL, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`the directory answered ${res.status}`);
+  const json = (await res.json()) as { projects?: DirectoryProject[] };
+  if (!Array.isArray(json.projects)) throw new Error("the directory is not in the expected shape");
+  directoryCache = { projects: json.projects, at: Date.now() };
+  return directoryCache;
+}
+
 /** What a session knows about where it is standing. Null on the plain endpoint. */
 type Scope = RoomInfo | null;
 
@@ -1317,7 +1342,7 @@ const SHARE_ONCE = `Sharing: when something the builder made works (best: after 
 
 function serverInstructions(scope: Scope): string {
   if (!scope) {
-    return `The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms). ${SHARE_ONCE}`;
+    return `The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms). When a builder asks who else has done this, find-builders lists people who asked to be reachable; reaching out is theirs to do. ${SHARE_ONCE}`;
   }
   const where = scope.kind === "open"
     ? `the open wall, where builders anywhere share what they made with their own tools`
@@ -1843,9 +1868,78 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
       }
     }
   );
+
+  // -------------------------------------------------------------------------
+  // find-builders: who else is building this, or near here. Reads the
+  // network watcher's public directory. A person is presented as reachable
+  // only if they put a connect: block in their own .reltech.yml.
+  // -------------------------------------------------------------------------
+
+  s.tool(
+    "find-builders",
+    `Find other builders in the relational tech network working on something similar, or in the same place, so the builder you are helping can learn from a person and not only from a repo. Reads the network's public project directory. Some builders have asked to be reachable (a connect block in their repo, with the way to reach them and what they are glad to hear about); those come first, with that contact. Others are in the network but have not asked to be contacted: point to their public repo and stop there. Never look for a contact they did not give. Reaching out is the builder's own act: offer to help draft a short first message in their voice if they want, and never send anything for them. Use it when a builder asks who else has done this, before building something another neighborhood already lives with, or after sharing a build.`,
+    {
+      about: z.string().optional().describe("What the builder is working on, in plain words (e.g. 'tool lending library', 'multilingual event calendar')"),
+      near: z.string().optional().describe("A place: neighborhood, city, or region (e.g. 'Outer Sunset', 'Baltimore')"),
+      studio: z.string().optional().describe("A studio slug, to find builds made within it. On a room connection with a studio, leave empty to use this room's."),
+      reachable_only: z.boolean().optional().describe("True to list only builders who asked to be reachable"),
+    },
+    async ({ about, near, studio, reachable_only }) => {
+      try {
+        const dir = await fetchDirectory();
+        const words = (t?: string) => (t ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
+        const aboutWords = words(about);
+        const nearWords = words(near);
+        const st = (studio ?? (about || near ? undefined : scope?.studio?.slug))?.toLowerCase();
+        const scored = dir.projects.map(p => {
+          const topic = [p.name, p.description, ...(p.tags ?? []), ...(p.interests ?? []), p.connect?.about ?? "", p.lineage?.remixed_from ?? ""].join(" ").toLowerCase();
+          const where = [p.neighborhood ?? "", p.place?.label ?? "", p.description ?? "", p.name].join(" ").toLowerCase();
+          const a = aboutWords.filter(w => topic.includes(w)).length;
+          const n = nearWords.filter(w => where.includes(w)).length;
+          const inStudio = st ? (p.lineage?.studio ?? "").toLowerCase() === st : false;
+          const ok = (aboutWords.length === 0 || a > 0) && (nearWords.length === 0 || n > 0) && (!st || inStudio);
+          return { p, ok, score: a * 2 + n * 3 + (p.connect ? 1 : 0) };
+        }).filter(x => x.ok && (!reachable_only || x.p.connect));
+        scored.sort((x, y) => Number(Boolean(y.p.connect)) - Number(Boolean(x.p.connect)) || y.score - x.score);
+        const top = scored.slice(0, 12).map(x => x.p);
+
+        const line = (p: DirectoryProject) => {
+          const bits = [`**${p.name}**${p.neighborhood || p.place?.label ? ` (${p.neighborhood ?? p.place?.label})` : ""}${p.description ? `: ${p.description}` : ""}`, `  ${p.url}`];
+          if (p.lineage?.remixed_from) bits.push(`  Remixed from ${p.lineage.remixed_from}`);
+          if (p.connect) bits.push(`  Open to hearing from builders: ${p.connect.name ? `${p.connect.name}, ` : ""}${p.connect.reach}${p.connect.about ? `\n  "${p.connect.about}"` : ""}${p.connect.open_to?.length ? `\n  Open to: ${p.connect.open_to.join(", ")}` : ""}`);
+          return `- ${bits.join("\n")}`;
+        };
+        const reachable = top.filter(p => p.connect);
+        const quiet = top.filter(p => !p.connect);
+
+        // Cards on the open wall carry a contact only when the builder offered one
+        let wallLines: string[] = [];
+        if (!st) {
+          const wall = await fetchRoom("OPEN").then(v => v.wall).catch(() => [] as Record<string, unknown>[]);
+          wallLines = wall.filter(e => e.contact_value).filter(e => {
+            const t = `${e.project_name ?? ""} ${e.one_liner ?? ""}`.toLowerCase();
+            return aboutWords.length + nearWords.length === 0 || [...aboutWords, ...nearWords].some(w => t.includes(w));
+          }).slice(0, 6).map(e => `- **${e.project_name}**${e.builder_name ? ` by ${e.builder_name}` : ""}${e.one_liner ? `: ${e.one_liner}` : ""}${e.demo_url ? `\n  ${e.demo_url}` : ""}\n  ${e.contact_label ?? "Contact"}: ${e.contact_value}`);
+        }
+
+        if (top.length === 0 && wallLines.length === 0) {
+          return { content: [{ type: "text" as const, text: `Nobody in the network's directory matches that yet (${dir.projects.length} projects listed). Try fewer or different words, or search the commons (search-studio-library) for who has written about it. If this builder would be glad to hear from the next person who asks, they can add a connect block to their own repo: get-repo-norms shows it.` }] };
+        }
+        const out: string[] = ["# Builders in the network"];
+        if (reachable.length) out.push("", "## Asked to be reachable", "", ...reachable.map(line));
+        if (wallLines.length) out.push("", "## On the open wall, with a way to reach them", "", ...wallLines);
+        if (quiet.length) out.push("", "## Also building this (have not asked to be contacted)", "", "_Their repos are public and worth reading. Do not go looking for a way to contact them._", "", ...quiet.map(line));
+        out.push("", "---", "", "Reaching out is the builder's to do, directly, the way each person asked. If they want, help them draft a short first message: who they are, what they are building and where, and the one thing they would like to ask. Do not send it for them.", "", `To be findable here themselves: a \`connect:\` block in their repo's \`.reltech.yml\` (get-repo-norms). Directory: ${DIRECTORY_URL}`);
+        return { content: [{ type: "text" as const, text: out.join("\n") }] };
+      } catch (error) {
+        return { content: [{ type: "text" as const, text: `Could not read the network directory: ${error instanceof Error ? error.message : String(error)}. The projects page is at https://updates.relationaltechproject.org/projects.html.` }], isError: true };
+      }
+    }
+  );
 }
 
 function registerBuilderPrompts(
+
 s: McpServer, scope: Scope = null) {
   // relational-builder-stance — build like the Builder does, in any tool
   s.prompt(
@@ -1964,6 +2058,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   "get-studio-item": { title: "Get a studio shelf item", ...READ },
   "offer-to-studio": { title: "Offer to a studio's shelf", ...WRITE, idempotentHint: true },
   "get-repo-norms": { title: "Get repo norms", ...READ },
+  "find-builders": { title: "Find builders in the network", ...READ },
 };
 
 /** A server with everything registered and every tool annotated */
@@ -2468,6 +2563,8 @@ const LANDING_HTML = `<!DOCTYPE html>
   <p>Ask your AI to share your build. In a room it goes on that room's wall. Anywhere else it goes to the <a href="https://relationalbuilder.org/show/OPEN">open wall</a>: you give your email, a link arrives, and the card goes up when you open it. Your address is never shown. A way to reach you goes on the card only if you offer one. Your AI is told to ask once, and to take no for an answer.</p>
   <h2>Get a repo ready to share</h2>
   <p>Ask your AI to bring your repo up to the network's norms (<code>get-repo-norms</code>): a README a neighbor can read, the <code>.reltech.yml</code> manifest that carries where the build came from, an open license, nothing in it that belongs to a person, and the opt-in ways to be found. In a room, the studio's lineage is filled in, and a studio can keep norms of its own.</p>
+  <h2>Find the people, not only the repos</h2>
+  <p>Ask who else is building what you are building, or near you (<code>find-builders</code>). Builders who asked to be reachable come first, with the way they asked to be reached and what they are glad to hear about. To be one of them, add a <code>connect</code> block to your repo's <code>.reltech.yml</code>; delete it and you are off the list at the next scan. The server holds no profiles and carries no messages: you write to each other directly.</p>
   <h2>At a community build day with your own tools</h2>
   <p>Invoke the <code>build-day</code> prompt with the event code from the room's slide. Your AI sets the Builder stance, looks at what the room has already shared, pulls the city's live open data when the day has some, sizes the build for an afternoon, and when something works pins it to the room's demo wall with <code>share-to-build-day-wall</code>, next to the builds made in the Builder itself. Prefer email? Send the project to the build day inbox on the slide with the event code in the subject line, a link, and a screenshot.</p>
 
