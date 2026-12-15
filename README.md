@@ -169,6 +169,7 @@ The server's instructions and the `relational-builder-stance` prompt carry one r
 |---|---|
 | `/` | Landing page with connection instructions |
 | `/mcp` | MCP Streamable HTTP endpoint (what AI tools connect to) |
+| `/s/<key>/mcp` | The same endpoint scoped to one build day (event code) or studio (slug). See Rooms |
 | `/health` | Health check returning JSON status, version, source, and the number of open sessions |
 
 ---
