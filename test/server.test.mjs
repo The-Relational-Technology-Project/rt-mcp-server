@@ -18,14 +18,20 @@ let child;
 const BRIDGE_PORT = PORT + 1000;
 const shared = [];
 const ROOM = {
-  room: { key: "BUILDJAM", kind: "event", name: "Build Jam", live: true, takes_cards: true, event_date: null, place: "Outer Sunset", studio: { slug: "test", label: "Test Studio", access: "gated" } },
+  room: { key: "BUILDJAM", kind: "event", name: "Build Jam", live: true, takes_cards: true, takes_offers: true, event_date: null, place: "Outer Sunset", studio: { slug: "test", label: "Test Studio", access: "gated" } },
   wall_url: "https://example.org/show/BUILDJAM",
   gallery_url: "https://example.org/gallery?shelf=event:BUILDJAM",
   wall: [{ project_name: "Fog Line", builder_name: "Ana", submitted_via: "mcp" }],
   shelf: [{ title: "Sunset Tool Shed", summary: "A lending library" }],
-  library: { sees: "studio", principles: [{ id: "p1", title: "Start with a neighbor", summary: null, body: "Not with a feature." }], items: [{ id: "i1", kind: "example", title: "Stoop Swap", summary: "Swap shelf", url: null, attribution: null, tags: [] }] },
+  library: { sees: "studio", principles: [{ id: "p1", title: "Start with a neighbor", summary: null, body: "Not with a feature." }], items: [{ id: "i1", kind: "example", title: "Stoop Swap", summary: "Swap shelf", url: null, attribution: null, tags: [] }, { id: "i2", kind: "recipe", title: "How we name repos", summary: null, url: null, attribution: null, tags: ["repo-norms"] }] },
 };
+const offers = [];
 const bridge = createServer((req, res) => {
+  // It doubles as the Builder's site, for the one document the tests read
+  if (req.method === "GET") {
+    if (req.url === "/knowledge/builder-repo-norms.md") { res.writeHead(200, { "content-type": "text/markdown" }); return res.end("# Repo norms for relational tech\n\nA README a neighbor can read."); }
+    res.writeHead(404); return res.end("nope");
+  }
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
@@ -38,6 +44,8 @@ const bridge = createServer((req, res) => {
         ? send(200, { ok: true, event: { code: b.event_code, name: "Build Jam" }, wall_url: ROOM.wall_url, entry: { id: "x" } })
         : send(200, { ok: true, pending: true, event: { code: "OPEN", name: "The open wall" }, wall_url: "https://example.org/show/OPEN" });
     }
+    if (b.action === "offer") { offers.push(b); return send(200, { ok: true, studio: ROOM.room.studio, item: { id: "o1" } }); }
+    if (b.action === "studio_item") return send(200, { item: { id: b.id, title: "How we name repos", kind: "recipe", body: "Name the repo after the place.", visibility: "studio" }, studio: ROOM.room.studio });
     send(400, { error: "Unknown action" });
   });
 });
@@ -70,7 +78,7 @@ before(async () => {
   await new Promise((r) => bridge.listen(BRIDGE_PORT, "127.0.0.1", r));
   child = spawn(process.execPath, ["dist/index.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(PORT), RTP_MCP_TRANSPORT: "http", RTP_BUILDER_BRIDGE_URL: `http://127.0.0.1:${BRIDGE_PORT}` },
+    env: { ...process.env, PORT: String(PORT), RTP_MCP_TRANSPORT: "http", RTP_BUILDER_BRIDGE_URL: `http://127.0.0.1:${BRIDGE_PORT}`, RTP_BUILDER_SITE_URL: `http://127.0.0.1:${BRIDGE_PORT}` },
     stdio: "ignore",
   });
   for (let i = 0; i < 50; i++) {
@@ -98,7 +106,7 @@ test("every tool has a title and says whether it only reads", async () => {
   const { sid } = await openSession();
   const list = await body(await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": sid }));
   const tools = list.result.tools;
-  assert.ok(tools.length >= 16);
+  assert.ok(tools.length >= 18);
   for (const t of tools) {
     assert.ok(t.title, `${t.name} has no title`);
     assert.equal(typeof t.annotations?.readOnlyHint, "boolean", `${t.name} has no readOnlyHint`);
@@ -106,7 +114,7 @@ test("every tool has a title and says whether it only reads", async () => {
     assert.ok(t.name.length <= 64);
   }
   const writers = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
-  assert.deepEqual(writers, ["share-build", "share-to-build-day-wall", "submit-contribution"]);
+  assert.deepEqual(writers, ["offer-to-studio", "share-build", "share-to-build-day-wall", "submit-contribution"]);
 });
 
 test("a session id the server does not know gets 404, so clients start over", async () => {
@@ -200,4 +208,27 @@ test("with no room, share-build is the open wall: an email, then a link only the
   const sent = await call(sid, "share-build", { project_name: "Porch Light", email: "ana@example.org", builder_confirmed: true });
   assert.match(sent.content[0].text, /confirmation link/);
   assert.equal(shared.at(-1).event_code, undefined);
+});
+
+test("an offer to a studio's shelf waits for a yes, then goes to the admin's list, not the shelf", async () => {
+  const { sid } = await openSession("/s/BUILDJAM/mcp");
+  const held = await call(sid, "offer-to-studio", { kind: "example", title: "Porch Light", builder_confirmed: false });
+  assert.match(held.content[0].text, /Not offered yet/);
+  assert.equal(offers.length, 0);
+  const done = await call(sid, "offer-to-studio", { kind: "example", title: "Porch Light", builder_confirmed: true });
+  assert.match(done.content[0].text, /Offered by members/);
+  assert.equal(offers.at(-1).key, "BUILDJAM");
+  const none = await call((await openSession()).sid, "offer-to-studio", { kind: "example", title: "Porch Light", builder_confirmed: true });
+  assert.equal(none.isError, true);
+});
+
+test("repo norms come with the room's lineage and the studio's own norms", async () => {
+  const plain = await call((await openSession()).sid, "get-repo-norms", {});
+  assert.match(plain.content[0].text, /A README a neighbor can read/);
+  assert.doesNotMatch(plain.content[0].text, /For this build/);
+  const room = await call((await openSession("/s/BUILDJAM/mcp")).sid, "get-repo-norms", {});
+  const text = room.content[0].text;
+  assert.match(text, /studio: "test"/);
+  assert.match(text, /Built at Build Jam/);
+  assert.match(text, /Name the repo after the place/);
 });

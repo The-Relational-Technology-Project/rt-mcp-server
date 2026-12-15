@@ -1271,6 +1271,7 @@ interface RoomInfo {
   name: string;
   live: boolean;
   takes_cards: boolean;
+  takes_offers?: boolean;
   event_date: string | null;
   place: string | null;
   studio: { slug: string; label: string; access: "open" | "gated" } | null;
@@ -1316,7 +1317,7 @@ const SHARE_ONCE = `Sharing: when something the builder made works (best: after 
 
 function serverInstructions(scope: Scope): string {
   if (!scope) {
-    return `The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. ${SHARE_ONCE}`;
+    return `The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms). ${SHARE_ONCE}`;
   }
   const where = scope.kind === "open"
     ? `the open wall, where builders anywhere share what they made with their own tools`
@@ -1327,8 +1328,9 @@ function serverInstructions(scope: Scope): string {
     `This connection is scoped to ${where} (key: ${scope.key}).`,
     `Start by calling get-studio with no arguments: it returns ${scope.studio ? "the studio's principles and shelf, " : ""}what is already on the wall, and the examples this room keeps. ${scope.studio ? `Hold ${scope.studio.label}'s principles alongside the Relational Tech principles for the whole conversation: a studio adds to them, never replaces them. ` : ""}The builder chooses who a build is for; the room informs it.`,
     scope.takes_cards
-      ? `Tools that take a room key or event code default to this one. When a build is ready to show, its home is this room's wall (share-build).`
+      ? `Tools that take a room key or event code default to this one. When a build is ready to show, its home is this room's wall (share-build).${scope.takes_offers && scope.studio ? ` Something worth keeping for the next builder can also be offered to ${scope.studio.label}'s shelf (offer-to-studio); a Studio Admin decides what joins.` : ""}`
       : `This room is no longer taking new cards (${scope.kind === "studio" ? "a studio's wall belongs to its build days" : "the day has passed"}); its wall and shelf can still be read. New work can go to the open wall (share-build).`,
+    `Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms).`,
     SHARE_ONCE,
   ].join("\n\n");
 }
@@ -1340,6 +1342,7 @@ function serverInstructions(scope: Scope): string {
 const BUILDER_DOCS = [
   { slug: "builder-principles", name: "builder-principles", uri: "rtp://builder/principles", title: "Relational Technology Principles, as Relational Builder carries them", description: "The principles block every Relational Builder conversation starts from: purpose, the 90/10 principle, river-garden-commons, relational soil (agency, belonging, trust), the practice cycle, what AI should and must not do, open source and remixing, stewardship. Paste it into any AI tool's system prompt." },
   { slug: "builder-practice",   name: "builder-practice",   uri: "rtp://builder/practice",   title: "How Relational Builder builds", description: "The working practices behind Relational Builder, with no stack in them: what counts as a build (programs and flyers too), the first build as the core loop alive, seed one neighbor, real records come from the person, relational mechanics (bonding and bridging, every post opens a path to a person, pair asks with offers), easy for a neighbor, personality from the place, working with the person." },
+  { slug: "builder-repo-norms", name: "builder-repo-norms", uri: "rtp://builder/repo-norms", title: "Repo norms for relational tech", description: "What a repository for a neighborhood tool carries so the next person can tell what it is, who keeps it, where it came from, and how to grow their own: a README a neighbor can read, the .reltech.yml manifest with its lineage, an open license, nothing that belongs to a person, the opt-in ways to be found, and .mcp.json. Relational Builder writes these for its own projects; this is the same set for a builder's own AI tool to apply." },
   { slug: "builder-frames",     name: "builder-frames",     uri: "rtp://builder/frames",     title: "Domain frames", description: "Principle sets that layer onto the base principles for particular shapes of project: civic media, practice-first, relational, microgrants (a gathering fund), deliberative. Pick the one that fits and add it after the principles." },
 ] as const;
 
@@ -1395,14 +1398,15 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
     "get-builder-guidance",
     `Get the principles and working practices Relational Builder (relationaltechproject.org's own build tool) builds by — so a builder working in Claude Code, Cursor, Lovable, or any other AI tool builds from the same ground. Call this at the start of any neighborhood-tool build and keep it in context: "principles" is the block to adopt as a system prompt; "practice" is how to size, seed, shape, and hand off a community tool (the first build as the core loop alive, seed one neighbor, relational mechanics, easy for a neighbor, personality from the place); "frames" are add-on principle sets for particular shapes of project (civic media, practice-first, relational, microgrants, deliberative).`,
     {
-      topic: z.enum(["principles", "practice", "frames", "all"]).default("all")
-        .describe("Which document. 'all' returns principles, practice, then frames."),
+      topic: z.enum(["principles", "practice", "frames", "repo-norms", "all"]).default("all")
+        .describe("Which document. 'all' returns principles, practice, then frames. 'repo-norms' is what a repo carries (get-repo-norms returns the same, with a room's lineage filled in)."),
     },
     async ({ topic }) => {
       const slugs: BuilderDocSlug[] =
         topic === "all" ? ["builder-principles", "builder-practice", "builder-frames"]
         : topic === "principles" ? ["builder-principles"]
         : topic === "practice" ? ["builder-practice"]
+        : topic === "repo-norms" ? ["builder-repo-norms"]
         : ["builder-frames"];
       try {
         const parts = await Promise.all(slugs.map(fetchBuilderDoc));
@@ -1725,6 +1729,7 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
         }
         out.push("", "---", "", `In Relational Builder: ${v.gallery_url}`);
         if (r.takes_cards) out.push(`Share a build here with share-build${r.kind === "event" ? ` (room: ${r.key})` : ""}.`);
+        if (r.takes_offers && r.studio) out.push(`Offer something to ${r.studio.label}'s shelf with offer-to-studio; a Studio Admin approves what joins.`);
         return { content: [{ type: "text" as const, text: out.join("\n") }] };
       } catch (error) {
         return { content: [{ type: "text" as const, text: `Could not open that room: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
@@ -1762,9 +1767,86 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
       }
     }
   );
+
+  // -------------------------------------------------------------------------
+  // offer-to-studio: the shelf's on-ramp. Lands pending; an admin decides.
+  // -------------------------------------------------------------------------
+
+  s.tool(
+    "offer-to-studio",
+    `Offer something a builder made or learned to a studio's shelf, so the next builder in that studio can find it and build from it: an example (a working build), a tool, a recipe, a prompt, or a story. It does not go on the shelf. It waits in the Studio Admin's list, and a person there approves it or doesn't. Needs a key that opens the studio's shelf: a live build day code from that studio (on a room connection, this room). Different from share-build: a wall card shows the room what was made today; a shelf item is kept for people who come later. Call ONLY after the builder has seen what will be offered and said yes. Ask once; a no stands.`,
+    {
+      kind: z.enum(["example", "tool", "recipe", "prompt", "story"]).describe("example: a working build others can remix. tool: something reusable. recipe: how to do a thing, step by step. prompt: the plain-language description that grew a build. story: what happened when neighbors used it."),
+      title: z.string().describe("What it is called"),
+      summary: z.string().optional().describe("One or two sentences: what it is and who it is for, in the builder's words"),
+      body: z.string().optional().describe("The full text, markdown: how it works, what to change for another place, what was learned. For a prompt, the prompt itself."),
+      url: z.string().optional().describe("Link to the live tool or the repo"),
+      builder_name: z.string().optional().describe("The builder's name as the studio should credit it"),
+      contact: z.string().optional().describe("A way for the Studio Admin to reach the builder, only if they offer one. If the item is approved, the studio's members see it too."),
+      remix_of: z.string().optional().describe("The id of the shelf item this grew from (from get-studio), so the lineage is kept"),
+      offer_to_commons: z.boolean().optional().describe("True if the builder would also like the studio to pass it on to the wider commons. The studio still decides."),
+      key: z.string().optional().describe("A live build day code from the studio. Leave empty on a room connection."),
+      builder_confirmed: z.boolean().describe("Set true only after showing the builder exactly what will be offered and getting their explicit yes."),
+    },
+    async ({ key, builder_confirmed, ...o }) => {
+      const k = key ?? scope?.key;
+      if (!k) return { content: [{ type: "text" as const, text: "Which studio? Give a live build day code from it, or connect to the room's own address." }], isError: true };
+      if (!builder_confirmed) {
+        return { content: [{ type: "text" as const, text: `Not offered yet. Show the builder what the studio would receive: **${o.title}** (${o.kind})${o.summary ? `: ${o.summary}` : ""}${o.url ? ` · ${o.url}` : ""}${o.builder_name ? ` · credited to ${o.builder_name}` : ""}${o.contact ? ` · reach them at ${o.contact}` : ""}. Tell them a Studio Admin reads it before anything joins the shelf. Call again with builder_confirmed=true once they say yes.` }] };
+      }
+      try {
+        const json = await builderBridge("offer", { key: k, ...o });
+        const st = json.studio as { label: string };
+        return { content: [{ type: "text" as const, text: `# Offered to ${st.label}\n\n**${o.title}** is waiting in ${st.label}'s "Offered by members" list. A Studio Admin reads it and decides; nothing is on the shelf or in anyone's context until then. Offering the same title again replaces this one.${o.contact ? "" : "\n\nNo contact was included, so the admin cannot write back with questions. If the builder wants that, offer it again with a way to reach them."}` }] };
+      } catch (error) {
+        return { content: [{ type: "text" as const, text: `Couldn't offer it: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
+      }
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // get-repo-norms: what a relational tech repo carries, for the AI that is
+  // already sitting in the repo to apply.
+  // -------------------------------------------------------------------------
+
+  s.tool(
+    "get-repo-norms",
+    `Get the norms a relational tech repository follows, to apply to the repo you are working in: a README a neighbor can read (what it is, who keeps it, where it came from, how to make your own), the .reltech.yml manifest that carries the project's lineage to the network, an open license, nothing in the repo that belongs to a person, the opt-in ways to be found, and .mcp.json. Call it before a repo is pushed public or shared on a wall, and when a builder asks to "set up the repo" or "get this ready to share". Read the repo first, change only what is missing, and show the builder each file before writing it. On a room connection (or with a key) the answer includes the lineage lines for that studio or build day, and the studio's own repo norms when it keeps any.`,
+    {
+      key: z.string().optional().describe("A build day's event code or a studio's slug, to fill in that room's lineage. Leave empty on a room connection, or when the build belongs to no room."),
+    },
+    async ({ key }) => {
+      try {
+        const out: string[] = [await fetchBuilderDoc("builder-repo-norms")];
+        const k = key ?? (scope && scope.kind !== "open" ? scope.key : undefined);
+        if (k) {
+          const v = await fetchRoom(k).catch(() => null);
+          if (v && v.room.kind !== "open") {
+            const r = v.room;
+            const how = r.kind === "event" ? `Built at ${r.name}` : `Built within ${r.studio?.label ?? r.name}`;
+            out.push("---", `## For this build: ${r.name}`, "", "Lineage lines for `.reltech.yml` (merge with whatever else the build grew from):", "", "```yaml", "lineage:",
+              ...(r.studio ? [`  studio: "${r.studio.slug}"`, `  studio_name: "${r.studio.label}"`] : []),
+              `  note: "${how}, with the builder's own tools."`, "```", "",
+              `In the README's "where it came from": ${how.charAt(0).toLowerCase()}${how.slice(1)}${r.place ? `, ${r.place}` : ""}, plus every shelf item, seed, or commons entry it drew on, by name.`);
+            const own = (v.library?.items ?? []).filter(i => (i.tags ?? []).includes("repo-norms"));
+            for (const i of own.slice(0, 3)) {
+              const full = await builderBridge("studio_item", { key: k, id: i.id }).catch(() => null);
+              const item = full?.item as Record<string, unknown> | undefined;
+              if (item) out.push("", `## ${r.studio?.label ?? r.name}'s own repo norms: ${item.title}`, "", "_These add to the norms above for builds inside this studio._", "", String(item.body ?? item.summary ?? ""));
+            }
+            if (r.kind === "event") out.push("", "A room key in a public repo is a key anyone can use: keep `.mcp.json` pointed at the plain address (/mcp), not this room's.");
+          }
+        }
+        return { content: [{ type: "text" as const, text: out.join("\n") }] };
+      } catch (error) {
+        return { content: [{ type: "text" as const, text: `Could not load the repo norms: ${error instanceof Error ? error.message : String(error)}. They are also readable at ${BUILDER_SITE_URL}/knowledge/builder-repo-norms.md.` }], isError: true };
+      }
+    }
+  );
 }
 
-function registerBuilderPrompts(s: McpServer, scope: Scope = null) {
+function registerBuilderPrompts(
+s: McpServer, scope: Scope = null) {
   // relational-builder-stance — build like the Builder does, in any tool
   s.prompt(
     "relational-builder-stance",
@@ -1790,7 +1872,7 @@ Then:
 3. **Build the core loop, alive.** The one interaction this exists for, end to end on a handful of seeded records and ONE demo neighbor. No external backend, no keys, nothing to configure before something shows. Then stop and name what's next.
 4. **Keep it relational.** Every item carries a person; every post opens a path to a person; asks are paired with offers; a visible steward; design toward meeting in person. If it's collapsing into a directory of links, say so and fix it.
 5. **Make it theirs.** One concrete visual direction from this place, not the default cream-and-serif look. Real photos first, local artists second, generated images last.
-6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works (best: once a neighbor has used it), ask me once whether I want to share it, nearest place first: my room's wall if I'm in one, then the open wall (\`share-build\`), and \`suggest-contribution\` if another neighborhood could learn from it. If I say no, leave it there.
+6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works (best: once a neighbor has used it), ask me once whether I want to share it, nearest place first: my room's wall if I'm in one, then the open wall (\`share-build\`), and \`suggest-contribution\` if another neighborhood could learn from it. If I say no, leave it there. Before the repo goes public or onto a wall, call \`get-repo-norms\` and bring it up to them with me: README, \`.reltech.yml\`, license, nothing that belongs to a person.
 
 Talk about what I'll see, print, and hand out — not the machinery. No flattery. Start with the questions, or if you have enough, say in one line what you'll build first and build it.`,
         },
@@ -1880,6 +1962,8 @@ const TOOL_META: Record<string, ToolMeta> = {
   "share-build": { title: "Share a build", ...WRITE, idempotentHint: true },
   "get-studio": { title: "See a studio or build day", ...READ },
   "get-studio-item": { title: "Get a studio shelf item", ...READ },
+  "offer-to-studio": { title: "Offer to a studio's shelf", ...WRITE, idempotentHint: true },
+  "get-repo-norms": { title: "Get repo norms", ...READ },
 };
 
 /** A server with everything registered and every tool annotated */
@@ -2382,6 +2466,8 @@ const LANDING_HTML = `<!DOCTYPE html>
   <p>Hosting a build day, or keeping a studio? Hand out the server's address with your key in it: <span class="endpoint">https://mcp.relationaltechproject.org/s/YOURCODE/mcp</span>. The key is the build day's event code, or a studio's slug. Everything a builder's AI reaches for is then already about your place: your wall, the examples on your shelf, and, when the day belongs to a studio, the studio's own principles and library. A build day is a small studio, so the same address keeps working after the day ends. A live event code opens its studio's private shelf, exactly as it does at Relational Builder's door; a studio slug alone shows only what the studio has shared.</p>
   <h2>Share what you built, wherever you built it</h2>
   <p>Ask your AI to share your build. In a room it goes on that room's wall. Anywhere else it goes to the <a href="https://relationalbuilder.org/show/OPEN">open wall</a>: you give your email, a link arrives, and the card goes up when you open it. Your address is never shown. A way to reach you goes on the card only if you offer one. Your AI is told to ask once, and to take no for an answer.</p>
+  <h2>Get a repo ready to share</h2>
+  <p>Ask your AI to bring your repo up to the network's norms (<code>get-repo-norms</code>): a README a neighbor can read, the <code>.reltech.yml</code> manifest that carries where the build came from, an open license, nothing in it that belongs to a person, and the opt-in ways to be found. In a room, the studio's lineage is filled in, and a studio can keep norms of its own.</p>
   <h2>At a community build day with your own tools</h2>
   <p>Invoke the <code>build-day</code> prompt with the event code from the room's slide. Your AI sets the Builder stance, looks at what the room has already shared, pulls the city's live open data when the day has some, sizes the build for an afternoon, and when something works pins it to the room's demo wall with <code>share-to-build-day-wall</code>, next to the builds made in the Builder itself. Prefer email? Send the project to the build day inbox on the slide with the event code in the subject line, a link, and a screenshot.</p>
 
@@ -2397,7 +2483,7 @@ const LANDING_HTML = `<!DOCTYPE html>
 
   <h2>What's in the toolbox</h2>
   <p><strong>{{TOOL_COUNT}} tools</strong>: {{TOOLS}}</p>
-  <p class="quiet">Three of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue), <code>share-to-build-day-wall</code>, and <code>share-build</code> (a room's wall, or the open wall once you confirm by email). The rest only read.</p>
+  <p class="quiet">Four of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue), <code>share-to-build-day-wall</code>, and <code>share-build</code> (a room's wall, or the open wall once you confirm by email), and <code>offer-to-studio</code> (to a Studio Admin's review list). The rest only read.</p>
   <p><strong>8 prompts</strong>: <code>practice-guide</code>, <code>relational-builder-stance</code>, <code>build-day</code>, <code>design-neighborhood-tool</code>, <code>assess-relational-soil</code>, <code>create-builder-action-plan</code>, <code>remix-existing-tool</code>, <code>create-build-plan</code></p>
   <p><strong>12 resources</strong>: 9 methodology docs at <code>rtp://knowledge/*</code> (queried live from the commons) and 3 at <code>rtp://builder/*</code> — Relational Builder's principles, practices, and domain frames, generated from its source on every deploy</p>
 

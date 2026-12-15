@@ -100,12 +100,13 @@ Nine RTP methodology docs are exposed as MCP resources at stable URIs. Content i
 
 ### Resources (Relational Builder's principles and practices)
 
-Three more resources at `rtp://builder/*` carry what Relational Builder's own AI builds by. They are generated from the Builder's source on every deploy (`scripts/export-builder-knowledge.mjs` in the relational-builder repo) and served at `relationalbuilder.org/knowledge/*.md`, so this server never holds a stale copy.
+Four more resources at `rtp://builder/*` carry what Relational Builder's own AI builds by. They are generated from the Builder's source on every deploy (`scripts/export-builder-knowledge.mjs` in the relational-builder repo) and served at `relationalbuilder.org/knowledge/*.md`, so this server never holds a stale copy.
 
 | Resource URI | What It Contains |
 |---|---|
 | `rtp://builder/principles` | The principles block every Builder conversation starts from, ready to paste into any system prompt |
 | `rtp://builder/practice` | How Relational Builder builds: what counts as a build, the first build as the core loop, seed one neighbor, relational mechanics, easy for a neighbor, personality from the place, working with the person |
+| `rtp://builder/repo-norms` | What a repo for a neighborhood tool carries: README, `.reltech.yml`, license, no personal data, opt-in ways to be found, `.mcp.json` |
 | `rtp://builder/frames` | Domain frames (civic media, practice-first, relational, microgrants, deliberative) to layer on for particular shapes of project |
 
 ### Tools (commons API)
@@ -134,6 +135,8 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 | `share-build` | The same card anywhere: this room's wall on a room connection, otherwise the open wall, where the card goes up only after the builder opens a link mailed to them |
 | `get-studio` | What a studio or build day keeps: the studio's principles in full, its shelf, the room's inspiration shelf, and the wall. Key = event code or studio slug; empty on a room connection |
 | `get-studio-item` | One studio shelf item in full, by id |
+| `offer-to-studio` | Offer an example, tool, recipe, prompt, or story to a studio's shelf. It lands in the Studio Admin's "Offered by members" list in Relational Builder; a person approves it or doesn't. Needs a live build day code from the studio |
+| `get-repo-norms` | What a relational tech repo carries (README, `.reltech.yml` lineage, license, no personal data, opt-in ways to be found, `.mcp.json`), for the AI already in the repo to apply. In a room: that studio's lineage lines, plus any shelf item the studio tagged `repo-norms` |
 
 ### Rooms: one address per studio or build day
 
@@ -143,6 +146,8 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 - **What changes:** the server's `instructions` name the room and tell the AI to call `get-studio` first; `get-studio`, `get-studio-item`, `get-build-day-wall`, `share-to-build-day-wall`, `share-build`, and the `build-day` prompt default to the room. Every other tool is unchanged, and the global commons is still there.
 - **A build day is a small studio.** It has a wall, a shelf, a place, and keepers. When its code names a studio, the room is that studio's and the library comes along. After the day ends the address still reads the wall and shelf; it stops taking cards.
 - **Who sees a studio's private shelf:** whoever holds a live event code that names the studio, the same rule that seats a key holder in the studio at Relational Builder's door. A studio slug alone, or a lapsed code, sees only items a Studio Admin has shared. Pending offers never leave. The rule is enforced in the Builder's `commons-bridge`, not here.
+- **Two doors, one room.** Relational Builder in the browser and this server are two interfaces onto the same build day or studio: the same wall, the same shelf, the same Studio Admin approving what joins it. A wall card goes up at once (the room key is the trust, and a host can take it down); a shelf offer waits for an admin.
+- **A studio's own repo norms.** Tag a shelf item `repo-norms` and `get-repo-norms` serves it after the network's norms on that studio's room connections.
 - **Locally:** `RTP_MCP_ROOM=<key>` scopes a stdio server the same way.
 
 ### Sharing, and the one rule about asking
