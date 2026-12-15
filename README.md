@@ -62,6 +62,10 @@ Add a remote server by URL: `https://mcp.relationaltechproject.org/mcp`, Streama
 
 **At a community build day with your own tools?** Invoke **`build-day`** with the event code from the room's slide. Your AI sets the Builder stance, looks at what the room has shared (`get-build-day-wall`), pulls the city's live open data when the day has some (`find-civic-data-endpoints`), and when something works pins it to the room's demo wall (`share-to-build-day-wall`) next to the builds made in the Builder itself. Builders who would rather email can send the project to the build day inbox on the slide with the event code in the subject line, a link, and a screenshot; it lands on the same wall.
 
+**Keeping a studio, or hosting a build day?** Hand out the address with your key in it: `https://mcp.relationaltechproject.org/s/<key>/mcp`, where the key is the build day's event code or the studio's slug. The connection then starts inside your place: its instructions name it, `get-studio` returns your wall, your shelf, and (when the day belongs to a studio) the studio's principles and library, and the wall tools default to your room. See [Rooms](#rooms-one-address-per-studio-or-build-day).
+
+**Built something outside a build day?** Ask your AI to share it (`share-build`). With no room it goes to the open wall at [relationalbuilder.org/show/OPEN](https://relationalbuilder.org/show/OPEN): the builder gives an email, a link arrives, and the card goes up when they open it.
+
 **Working through a neighborhood question?** Try invoking the **`practice-guide`** prompt first — it puts your AI into a Neighboring Commons practice-guide stance for the rest of the conversation: relationships-first, asset-based, citing practitioners by name, calibrating confidence honestly, inviting contribution.
 
 Then ask things like:
@@ -127,6 +131,23 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 | `search-prompt-seeds` / `get-prompt-seed` | The seed library: plain-language prompts builders shared from Relational Builder, to grow a tool's own version elsewhere with the author credited |
 | `get-build-day-wall` | One community build day's demo wall, by event code |
 | `share-to-build-day-wall` | Pin a project to that wall from any tool, after the builder has seen the card and said yes |
+| `share-build` | The same card anywhere: this room's wall on a room connection, otherwise the open wall, where the card goes up only after the builder opens a link mailed to them |
+| `get-studio` | What a studio or build day keeps: the studio's principles in full, its shelf, the room's inspiration shelf, and the wall. Key = event code or studio slug; empty on a room connection |
+| `get-studio-item` | One studio shelf item in full, by id |
+
+### Rooms: one address per studio or build day
+
+`/mcp` is the whole commons. `/s/<key>/mcp` is the same server already standing inside one place. Nobody runs a second server; a host or Studio Admin hands out a URL.
+
+- **The key** is a build day's event code (`/s/BUILDJAM/mcp`) or a studio's slug (`/s/thread/mcp`). An unknown key answers 404 at `initialize`.
+- **What changes:** the server's `instructions` name the room and tell the AI to call `get-studio` first; `get-studio`, `get-studio-item`, `get-build-day-wall`, `share-to-build-day-wall`, `share-build`, and the `build-day` prompt default to the room. Every other tool is unchanged, and the global commons is still there.
+- **A build day is a small studio.** It has a wall, a shelf, a place, and keepers. When its code names a studio, the room is that studio's and the library comes along. After the day ends the address still reads the wall and shelf; it stops taking cards.
+- **Who sees a studio's private shelf:** whoever holds a live event code that names the studio, the same rule that seats a key holder in the studio at Relational Builder's door. A studio slug alone, or a lapsed code, sees only items a Studio Admin has shared. Pending offers never leave. The rule is enforced in the Builder's `commons-bridge`, not here.
+- **Locally:** `RTP_MCP_ROOM=<key>` scopes a stdio server the same way.
+
+### Sharing, and the one rule about asking
+
+The server's instructions and the `relational-builder-stance` prompt carry one rule for every client: when something works, ask once whether the builder wants to share it, nearest place first (their room's wall, then the open wall, then the commons), and take no for an answer. The open wall has no room key, so the builder's own inbox is the key: `share-build` sends a confirmation link and nothing is public until it is opened. A way to reach the builder goes on a card only when they offer it; that contact is the path between builders, and the server holds no profiles and carries no messages.
 
 ### Prompts (guided workflows)
 
@@ -162,10 +183,11 @@ The server reads its commons connection from environment variables, all with sen
 | `RTP_COMMONS_ANON_KEY` | (baked in — public anon key) | Read-only access (RLS enforces canonical-only) |
 | `PORT` | `3000` | HTTP port (most hosts set automatically) |
 | `RTP_MCP_TRANSPORT` | `http` | Set to `stdio` for local CLI mode |
+| `RTP_MCP_ROOM` | none | In stdio mode, a build day's event code or a studio's slug: scopes the server the way `/s/<key>/mcp` does |
 | `RTP_BUILDER_SITE_URL` | `https://relationalbuilder.org` | Where the Builder publishes `/knowledge/*.md` |
 | `RTP_MCP_SESSION_IDLE_MS` | `3600000` (one hour) | How long an unused session is kept before it is closed |
 | `RTP_MCP_MAX_SESSIONS` | `2000` | Ceiling on open sessions; the longest-idle one goes first |
-| `RTP_BUILDER_BRIDGE_URL` | the Builder project's `commons-bridge` function | The Builder's door for the wall, civic endpoints, and seeds |
+| `RTP_BUILDER_BRIDGE_URL` | the Builder project's `commons-bridge` function | The Builder's door for walls, rooms, civic endpoints, and seeds |
 
 ---
 

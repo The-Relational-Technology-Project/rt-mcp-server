@@ -1249,6 +1249,90 @@ async function builderBridge(action: string, body: Record<string, unknown> = {})
   return json;
 }
 
+// ---------------------------------------------------------------------------
+// Rooms: a connection scoped to one build day or studio.
+//
+// The plain endpoint (/mcp) is the whole commons. A room endpoint
+// (/s/<key>/mcp) is the same server already standing inside one place: the
+// key is a build day's event code or a studio's slug, and the Builder's
+// bridge says what it opens (wall, shelf, studio library). A host or a
+// Studio Admin hands out one URL; nobody runs anything.
+//
+// A build day is a small studio: it has a wall, a shelf, a place, keepers.
+// When its code names a studio, the room is that studio's. A live event
+// code opens the studio's private shelf (the same rule as at the Builder's
+// door); a studio slug alone, or a lapsed code, sees only what the studio
+// has shared.
+// ---------------------------------------------------------------------------
+
+interface RoomInfo {
+  key: string;
+  kind: "event" | "studio" | "open";
+  name: string;
+  live: boolean;
+  takes_cards: boolean;
+  event_date: string | null;
+  place: string | null;
+  studio: { slug: string; label: string; access: "open" | "gated" } | null;
+}
+
+interface RoomView {
+  room: RoomInfo;
+  wall_url: string | null;
+  gallery_url: string;
+  wall: Record<string, unknown>[];
+  shelf: Record<string, unknown>[];
+  library: {
+    sees: "studio" | "shared";
+    principles: { id: string; title: string; summary: string | null; body: string | null }[];
+    items: { id: string; kind: string; title: string; summary: string | null; url: string | null; attribution: string | null; tags: string[] }[];
+  } | null;
+}
+
+const ROOM_KEY = /^[A-Za-z0-9][A-Za-z0-9-]{1,39}$/;
+const ROOM_TTL_MS = 2 * 60 * 1000;
+const roomCache = new Map<string, { view: RoomView; at: number }>();
+
+async function fetchRoom(key: string, fresh = false): Promise<RoomView> {
+  const k = key.trim();
+  if (!ROOM_KEY.test(k)) throw new Error("No build day or studio goes by that key.");
+  const hit = roomCache.get(k.toLowerCase());
+  if (!fresh && hit && Date.now() - hit.at < ROOM_TTL_MS) return hit.view;
+  const view = (await builderBridge("room", { key: k })) as unknown as RoomView;
+  roomCache.set(k.toLowerCase(), { view, at: Date.now() });
+  if (roomCache.size > 500) roomCache.delete(roomCache.keys().next().value as string);
+  return view;
+}
+
+/** What a session knows about where it is standing. Null on the plain endpoint. */
+type Scope = RoomInfo | null;
+
+/** The room's event code, when the room is a build day that still takes cards */
+function scopeEventCode(scope: Scope): string | undefined {
+  return scope && scope.kind === "event" && scope.takes_cards ? scope.key : undefined;
+}
+
+const SHARE_ONCE = `Sharing: when something the builder made works (best: after a neighbor has used it), ask once whether they want to share it, and take a no as the answer for the rest of the conversation. Offer the nearest place first: this room's wall if there is one, then the open wall (share-build), and the commons (suggest-contribution) only if another neighborhood could learn from it. Never share without showing the card and hearing yes.`;
+
+function serverInstructions(scope: Scope): string {
+  if (!scope) {
+    return `The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. ${SHARE_ONCE}`;
+  }
+  const where = scope.kind === "open"
+    ? `the open wall, where builders anywhere share what they made with their own tools`
+    : scope.kind === "event"
+      ? `**${scope.name}**, a community build day${scope.place ? ` in ${scope.place}` : ""}${scope.studio ? `, held within ${scope.studio.label}` : ""}`
+      : `**${scope.name}**, a studio in the relational tech network`;
+  return [
+    `This connection is scoped to ${where} (key: ${scope.key}).`,
+    `Start by calling get-studio with no arguments: it returns ${scope.studio ? "the studio's principles and shelf, " : ""}what is already on the wall, and the examples this room keeps. ${scope.studio ? `Hold ${scope.studio.label}'s principles alongside the Relational Tech principles for the whole conversation: a studio adds to them, never replaces them. ` : ""}The builder chooses who a build is for; the room informs it.`,
+    scope.takes_cards
+      ? `Tools that take a room key or event code default to this one. When a build is ready to show, its home is this room's wall (share-build).`
+      : `This room is no longer taking new cards (${scope.kind === "studio" ? "a studio's wall belongs to its build days" : "the day has passed"}); its wall and shelf can still be read. New work can go to the open wall (share-build).`,
+    SHARE_ONCE,
+  ].join("\n\n");
+}
+
 // The Builder's principles and practices, as it publishes them — generated
 // from its own source on every deploy (scripts/export-builder-knowledge.mjs
 // in the relational-builder repo), so this server never carries a stale
@@ -1300,7 +1384,7 @@ function fmtWallEntry(e: Record<string, unknown>, i: number): string {
   return lines.join("\n");
 }
 
-function registerBuilderTools(s: McpServer) {
+function registerBuilderTools(s: McpServer, scope: Scope = null) {
   // -------------------------------------------------------------------------
   // get-builder-guidance — RB's principles and practices, for any tool.
   // Resources carry the same text; the tool is for clients that only
@@ -1481,11 +1565,15 @@ function registerBuilderTools(s: McpServer) {
 
   s.tool(
     "get-build-day-wall",
-    `See what a community build day's room has built so far: the demo wall for one event, by its event code (the room key on the slide and the QR card). Builds appear in the order they were shared, with links, so a builder can see neighbors' work and the host can present the room.`,
+    `See what a community build day's room has built so far: the demo wall for one event, by its event code (the room key on the slide and the QR card). Builds appear in the order they were shared, with links, so a builder can see neighbors' work and the host can present the room. On a room connection the code defaults to this room. For everything a room keeps (its shelf and studio library as well as the wall), use get-studio.`,
     {
-      event_code: z.string().describe("The event code, e.g. BUILDJAM"),
+      event_code: z.string().optional().describe("The event code, e.g. BUILDJAM. Leave empty on a room connection to use this room."),
     },
-    async ({ event_code }) => {
+    async ({ event_code: given }) => {
+      const event_code = given ?? scopeEventCode(scope);
+      if (!event_code) {
+        return { content: [{ type: "text" as const, text: "Which build day? Give the event code from the room's slide or QR card. (The open wall, for builds that belong to no event, is read with get-studio and the key OPEN.)" }], isError: true };
+      }
       try {
         const json = await builderBridge("wall", { event_code });
         const ev = json.event as { code: string; name: string };
@@ -1500,48 +1588,183 @@ function registerBuilderTools(s: McpServer) {
     }
   );
 
+  // One card, two names. share-to-build-day-wall is the build day's own
+  // tool (prompts and slides already name it). share-build is the same act
+  // anywhere: this room's wall when there is one, the open wall otherwise.
+  const cardFields = {
+    project_name: z.string().describe("What the project is called (the card's title)"),
+    builder_name: z.string().optional().describe("The builder's name as it should appear on the card (first name is fine)"),
+    one_liner: z.string().optional().describe("One sentence on what it does and who it's for, in the builder's words"),
+    demo_url: z.string().optional().describe("Link to the live tool, if it's deployed anywhere (a repo link is fine too)"),
+    screenshot_data_url: z.string().optional().describe("A screenshot as a data URL (png/jpeg/webp, under 4MB). Optional but it makes the card."),
+    contact_label: z.string().optional().describe("How the builder wants to be reached, if at all: 'Email', 'Phone', 'Website', or their own word"),
+    contact_value: z.string().optional().describe("The matching value. Only if the builder offered it: the wall is public, and this is the path other builders will take to reach them."),
+    builder_confirmed: z.boolean().describe("Set true only after showing the builder the card (name, project, line, link, and any contact) and getting their explicit yes."),
+  };
+
+  interface CardArgs {
+    project_name: string; builder_name?: string; one_liner?: string; demo_url?: string;
+    screenshot_data_url?: string; contact_label?: string; contact_value?: string;
+    email?: string; builder_confirmed: boolean;
+  }
+
+  async function shareCard(room: string | undefined, a: CardArgs) {
+    const open = !room || room.toUpperCase() === "OPEN";
+    const wallName = open ? "open wall" : `${room} wall`;
+    const preview = `**${a.project_name}**${a.builder_name ? ` by ${a.builder_name}` : ""}${a.one_liner ? `: ${a.one_liner}` : ""}${a.demo_url ? ` (${a.demo_url})` : ""}${a.contact_value ? ` · ${a.contact_label ?? "Contact"}: ${a.contact_value}` : ""}`;
+    if (!a.builder_confirmed) {
+      return { content: [{ type: "text" as const, text: `Not shared yet. Show the builder the card (${preview}) and ask if it should go on the ${wallName}.${open ? " The open wall is public, and it goes up only after they open a link mailed to their own address, so ask for their email too (it is never shown)." : ""} Call again with builder_confirmed=true once they say yes.` }] };
+    }
+    if (open && !a.email) {
+      return { content: [{ type: "text" as const, text: `The open wall needs the builder's email. Nobody holds a key to it, so the card goes up when they open a link sent to their own inbox. The address is never shown on the wall. Ask for it and call again.` }], isError: true };
+    }
+    try {
+      const json = await builderBridge("share", {
+        ...(open ? {} : { event_code: room }),
+        project_name: a.project_name, builder_name: a.builder_name, one_liner: a.one_liner, demo_url: a.demo_url,
+        screenshot: a.screenshot_data_url, contact_label: a.contact_label, contact_value: a.contact_value, email: a.email, via: "mcp",
+      });
+      if (json.pending) {
+        return { content: [{ type: "text" as const, text: [
+          `# One step left, and it is theirs`,
+          ``,
+          `A confirmation link is on its way to ${a.email}. **${a.project_name}** goes on the open wall when the builder opens it (the link works for a week). Tell them to check their inbox; nothing is public until they do.`,
+          ``,
+          `The open wall: ${json.wall_url}`,
+        ].join("\n") }] };
+      }
+      const ev = json.event as { code: string; name: string };
+      roomCache.delete(ev.code.toLowerCase());
+      return { content: [{ type: "text" as const, text: [
+        `# On the wall`,
+        ``,
+        `**${a.project_name}** is pinned to the ${ev.name} wall${a.builder_name ? `, credited to ${a.builder_name}` : ""}.`,
+        ``,
+        `The room's wall: ${json.wall_url}`,
+        ``,
+        `Two things worth offering now: a one-line tip on the wall about what they'd tell the next builder, and, if this build is something another neighborhood could learn from, contributing it to the commons with suggest-contribution, so it outlives today.`,
+      ].join("\n") }] };
+    } catch (error) {
+      return { content: [{ type: "text" as const, text: `Couldn't share it: ${error instanceof Error ? error.message : String(error)}.${open ? "" : " The builder can also email the build to the room's inbox (the address is on the slide) or show it to a host."}` }], isError: true };
+    }
+  }
+
   s.tool(
     "share-to-build-day-wall",
-    `Pin a builder's project to their community build day's demo wall — the gallery the room presents from at the end of the day — from whatever tool they built it in. Needs the event code (the room key on the slide or QR card) and a project name; a one-line description, a link to the live tool, a screenshot, and a way to reach the builder make the card. Call ONLY after the builder has seen what the card will say and said yes: the wall is public to the room, and the card carries their name. Re-sharing the same project (with the same email) replaces the earlier card.`,
+    `Pin a builder's project to their community build day's demo wall (the gallery the room presents from at the end of the day) from whatever tool they built it in. Needs the event code (the room key on the slide or QR card; on a room connection it defaults to this room) and a project name; a one-line description, a link to the live tool, a screenshot, and a way to reach the builder make the card. Call ONLY after the builder has seen what the card will say and said yes: the wall is public to the room, and the card carries their name. Re-sharing the same project (with the same email) replaces the earlier card. Not at a build day? Use share-build.`,
     {
-      event_code: z.string().describe("The event code, e.g. BUILDJAM"),
-      project_name: z.string().describe("What the project is called (the card's title)"),
-      builder_name: z.string().optional().describe("The builder's name as it should appear on the card (first name is fine)"),
-      one_liner: z.string().optional().describe("One sentence on what it does and who it's for, in the builder's words"),
-      demo_url: z.string().optional().describe("Link to the live tool, if it's deployed anywhere (a repo link is fine too)"),
-      screenshot_data_url: z.string().optional().describe("A screenshot as a data URL (png/jpeg/webp, under 4MB). Optional but it makes the card."),
-      contact_label: z.string().optional().describe("How the builder wants to be reached, if at all: 'Email', 'Phone', 'Website', or their own word"),
-      contact_value: z.string().optional().describe("The matching value. Only if the builder offered it — the wall is public to the room."),
+      event_code: z.string().optional().describe("The event code, e.g. BUILDJAM. Leave empty on a room connection to use this room."),
+      ...cardFields,
       email: z.string().optional().describe("The builder's email, so a re-share replaces their card and the host can follow up. Not shown on the wall."),
-      builder_confirmed: z.boolean().describe("Set true only after showing the builder the card (name, project, line, link) and getting their explicit yes."),
     },
-    async ({ event_code, project_name, builder_name, one_liner, demo_url, screenshot_data_url, contact_label, contact_value, email, builder_confirmed }) => {
-      if (!builder_confirmed) {
-        return { content: [{ type: "text" as const, text: `Not shared yet. Show the builder the card — **${project_name}**${builder_name ? ` by ${builder_name}` : ""}${one_liner ? `: ${one_liner}` : ""}${demo_url ? ` (${demo_url})` : ""} — and ask if it should go on the ${event_code} wall. Call again with builder_confirmed=true once they say yes.` }] };
+    async ({ event_code, ...card }) => {
+      const room = event_code ?? scopeEventCode(scope);
+      if (!room) {
+        return { content: [{ type: "text" as const, text: "Which build day? Give the event code from the room's slide or QR card. For a build that belongs to no event, use share-build: it goes to the open wall." }], isError: true };
+      }
+      return shareCard(room, card);
+    }
+  );
+
+  s.tool(
+    "share-build",
+    `Share something a builder made, from whatever tool they built it in, as a card on a wall other builders see: project name, one line in their words, a link, a screenshot, their name, and a way to reach them if they want to be reachable. On a room connection (or with a room key) the card goes on that build day's wall at once. With no room it goes to the open wall, the public wall of neighborhood tools built outside Relational Builder: that needs the builder's email, and the card goes up only when they open the link mailed to them. A contact on the card is how another builder finds a person, so offer it, never assume it. Call ONLY after the builder has seen the card and said yes. Ask once per build; a no stands.`,
+    {
+      room: z.string().optional().describe("A build day's event code. Leave empty to use this connection's room, or the open wall when there is none."),
+      ...cardFields,
+      email: z.string().optional().describe("The builder's email. Required for the open wall (the confirmation link goes there). Never shown on a wall."),
+    },
+    async ({ room, ...card }) => shareCard(room ?? scopeEventCode(scope), card)
+  );
+
+  // -------------------------------------------------------------------------
+  // get-studio / get-studio-item: what a room keeps.
+  // -------------------------------------------------------------------------
+
+  s.tool(
+    "get-studio",
+    `See what a studio or a build day keeps: who it is, the studio's own principles (in full), its shelf of examples, tools, recipes, prompts and stories, the room's inspiration shelf, and the wall of what people there have built. A build day is a small studio, so one tool reads both. The key is a build day's event code or a studio's slug; on a room connection, leave it empty. Call this first when building inside a studio or at a build day, and hold its principles alongside the Relational Tech principles. A live event code opens its studio's private shelf; a studio slug alone shows only what the studio has shared. Use the key OPEN for the open wall.`,
+    {
+      key: z.string().optional().describe("A build day's event code (e.g. BUILDJAM) or a studio's slug. Leave empty on a room connection."),
+    },
+    async ({ key }) => {
+      const k = key ?? scope?.key;
+      if (!k) {
+        return { content: [{ type: "text" as const, text: "Which studio or build day? Give an event code or a studio slug. To have every tool default to one, connect to its own address instead: /s/<key>/mcp on this server." }], isError: true };
       }
       try {
-        const json = await builderBridge("share", {
-          event_code, project_name, builder_name, one_liner, demo_url,
-          screenshot: screenshot_data_url, contact_label, contact_value, email, via: "mcp",
-        });
-        const ev = json.event as { code: string; name: string };
+        const v = await fetchRoom(k);
+        const r = v.room;
+        const out: string[] = [`# ${r.name}`, ""];
+        out.push(r.kind === "open"
+          ? "The open wall: what builders anywhere have made for their neighborhoods with their own tools."
+          : r.kind === "event"
+            ? `A community build day${r.event_date ? ` (${r.event_date})` : ""}${r.place ? ` in ${r.place}` : ""}${r.studio ? `, held within **${r.studio.label}**` : ""}. ${r.live ? "The room is open and its wall takes new cards." : "The day has passed; its wall and shelf remain."}`
+            : `A studio in the relational tech network${r.studio?.access === "gated" ? ". Membership is by approval, and most of its shelf is kept for members" : ""}.`);
+        if (v.library) {
+          if (v.library.principles.length > 0) {
+            out.push("", `## ${r.studio!.label}'s principles`, "", "_These add to the Relational Tech principles; they never replace them._");
+            for (const p of v.library.principles) out.push("", `### ${p.title}`, "", String(p.body ?? p.summary ?? ""));
+          }
+          if (v.library.items.length > 0) {
+            out.push("", `## The studio's shelf`, "");
+            for (const i of v.library.items) out.push(`- **${i.title}** _(${i.kind})_${i.summary ? `: ${i.summary}` : ""}${i.attribution ? ` · ${i.attribution}` : ""}${i.url ? ` · ${i.url}` : ""}\n  id: \`${i.id}\``);
+            out.push("", "Call get-studio-item with an id for the full text. Credit the studio and the item's author in what grows from it.");
+          }
+          if (v.library.sees === "shared" && r.studio?.access === "gated") {
+            out.push("", `_This is what ${r.studio.label} has shared beyond its members${v.library.principles.length + v.library.items.length === 0 ? " (nothing yet)" : ""}. The rest of its shelf opens with a live build day code from the studio, or by joining: ${BUILDER_SITE_URL}/?studio=${r.studio.slug}_`);
+          }
+        }
+        if (v.shelf.length > 0) {
+          out.push("", "## On the room's shelf", "", "_Real, working tools the hosts chose for this room to look at before building._", "");
+          for (const i of v.shelf) out.push(`- **${i.title}**${i.summary ? `: ${i.summary}` : ""}${i.attribution ? ` · ${i.attribution}` : ""}${i.site_url ? ` · ${i.site_url}` : ""}${i.repo_url ? ` · code: ${i.repo_url}` : ""}`);
+        }
+        if (v.wall_url) {
+          out.push("", "## The wall", "", v.wall.length === 0 ? "Nothing on the wall yet." : v.wall.map(fmtWallEntry).join("\n\n"));
+          out.push("", `Present it: ${v.wall_url}`);
+        }
+        out.push("", "---", "", `In Relational Builder: ${v.gallery_url}`);
+        if (r.takes_cards) out.push(`Share a build here with share-build${r.kind === "event" ? ` (room: ${r.key})` : ""}.`);
+        return { content: [{ type: "text" as const, text: out.join("\n") }] };
+      } catch (error) {
+        return { content: [{ type: "text" as const, text: `Could not open that room: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
+      }
+    }
+  );
+
+  s.tool(
+    "get-studio-item",
+    `Get one item from a studio's shelf in full (an example, tool, recipe, prompt, or story), by the id get-studio listed. Use it as the starting point for a build inside that studio, adapted to who the builder is building for, with the studio and the author credited.`,
+    {
+      id: z.string().describe("The item's id, from get-studio"),
+      key: z.string().optional().describe("The same key get-studio was called with. Leave empty on a room connection."),
+    },
+    async ({ id, key }) => {
+      const k = key ?? scope?.key;
+      if (!k) return { content: [{ type: "text" as const, text: "Which studio? Give the key get-studio was called with." }], isError: true };
+      try {
+        const json = await builderBridge("studio_item", { key: k, id });
+        const i = json.item as Record<string, unknown>;
+        const st = json.studio as { label: string };
         return { content: [{ type: "text" as const, text: [
-          `# On the wall`,
+          `# ${i.title}`,
           ``,
-          `**${project_name}** is pinned to the ${ev.name} wall${builder_name ? `, credited to ${builder_name}` : ""}.`,
+          `_${i.kind} from ${st.label}${i.attribution ? ` · ${i.attribution}` : ""}${i.url ? ` · ${i.url}` : ""}_`,
           ``,
-          `The room's wall: ${json.wall_url}`,
+          String(i.body ?? i.summary ?? ""),
           ``,
-          `Two things worth offering now: a one-line tip on the wall about what they'd tell the next builder, and — if this build is something another neighborhood could learn from — contributing it to the commons with suggest-contribution, so it outlives today.`,
+          `---`,
+          ``,
+          `_From ${st.label}'s shelf. Carry that into the README of anything that grows from it${i.visibility === "studio" ? ", and keep the text itself inside the studio's work: it has not been shared beyond its members" : ""}._`,
         ].join("\n") }] };
       } catch (error) {
-        return { content: [{ type: "text" as const, text: `Couldn't pin to the wall: ${error instanceof Error ? error.message : String(error)}. The builder can also email the build to the room's inbox (the address is on the slide) or show it to a host.` }], isError: true };
+        return { content: [{ type: "text" as const, text: `Could not load that item: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
       }
     }
   );
 }
 
-function registerBuilderPrompts(s: McpServer) {
+function registerBuilderPrompts(s: McpServer, scope: Scope = null) {
   // relational-builder-stance — build like the Builder does, in any tool
   s.prompt(
     "relational-builder-stance",
@@ -1567,7 +1790,7 @@ Then:
 3. **Build the core loop, alive.** The one interaction this exists for, end to end on a handful of seeded records and ONE demo neighbor. No external backend, no keys, nothing to configure before something shows. Then stop and name what's next.
 4. **Keep it relational.** Every item carries a person; every post opens a path to a person; asks are paired with offers; a visible steward; design toward meeting in person. If it's collapsing into a directory of links, say so and fix it.
 5. **Make it theirs.** One concrete visual direction from this place, not the default cream-and-serif look. Real photos first, local artists second, generated images last.
-6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works, offer \`suggest-contribution\` so the next neighborhood starts further along.
+6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works (best: once a neighbor has used it), ask me once whether I want to share it, nearest place first: my room's wall if I'm in one, then the open wall (\`share-build\`), and \`suggest-contribution\` if another neighborhood could learn from it. If I say no, leave it there.
 
 Talk about what I'll see, print, and hand out — not the machinery. No flattery. Start with the questions, or if you have enough, say in one line what you'll build first and build it.`,
         },
@@ -1580,11 +1803,13 @@ Talk about what I'll see, print, and hand out — not the machinery. No flattery
     "build-day",
     `For a builder at a community build day who brought their own AI tool instead of using Relational Builder in the browser. Sets the Relational Builder stance, pulls in the room's live civic data when the day has some, and ends by putting the build on the room's demo wall with share-to-build-day-wall. Give it the event code from the slide.`,
     {
-      event_code: z.string().describe("The event code on the room's slide or QR card"),
+      event_code: z.string().optional().describe("The event code on the room's slide or QR card. Leave empty on a room connection."),
       builder_name: z.string().optional().describe("The builder's first name"),
       neighborhood: z.string().optional().describe("Their neighborhood or place"),
     },
-    ({ event_code, builder_name, neighborhood }) => ({
+    ({ event_code: given, builder_name, neighborhood }) => {
+      const event_code = given ?? scopeEventCode(scope) ?? scope?.key ?? "(ask me for the code on the room's slide)";
+      return {
       messages: [{
         role: "user",
         content: {
@@ -1593,7 +1818,7 @@ Talk about what I'll see, print, and hand out — not the machinery. No flattery
 
 **Set the stance.** Call \`get-builder-guidance\` ("all") and work by it for the rest of this conversation: principles as ground, the Builder's practices as method, plain words throughout, no flattery.
 
-**See the room.** Call \`get-build-day-wall\` with ${event_code} so we both know what neighbors here have already shared, and so I'm not building the same thing twice without meaning to.
+**See the room.** Call \`get-studio\` with ${event_code}: it returns what neighbors here have already shared, the examples the hosts put on the room's shelf, and, when the day belongs to a studio, that studio's principles and library. Hold those principles with the rest, and tell me what is already on the wall so I'm not building the same thing twice without meaning to.
 
 **Start from what exists.** Before designing, look for a seed (\`search-prompt-seeds\`) or a commons tool or recipe (\`search-studio-library\`) close to what I want, and tell me who made it. Remixing is how relational tech spreads.
 
@@ -1610,7 +1835,8 @@ Talk about what I'll see, print, and hand out — not the machinery. No flattery
 If you need to know who this is for, the one thing it's for, or what my place is like, ask me now — one question at a time.`,
         },
       }],
-    })
+      };
+    }
   );
 }
 
@@ -1622,7 +1848,7 @@ If you need to know who this is for, the one thing it's for, or what my place is
 // Tool annotations: a plain title, and whether a tool only reads.
 // Clients use these to tell lookups from the two tools that send something
 // out of the conversation (a contribution to the steward queue, a card on a
-// build day wall). Neither write tool changes or deletes what exists, beyond
+// wall). Neither write tool changes or deletes what exists, beyond
 // replacing the same builder's own wall card. Every registered tool needs an
 // entry here; the test suite checks it.
 // ---------------------------------------------------------------------------
@@ -1651,11 +1877,14 @@ const TOOL_META: Record<string, ToolMeta> = {
   "get-prompt-seed": { title: "Get a prompt seed", ...READ },
   "get-build-day-wall": { title: "See a build day wall", ...READ },
   "share-to-build-day-wall": { title: "Share to a build day wall", ...WRITE, idempotentHint: true },
+  "share-build": { title: "Share a build", ...WRITE, idempotentHint: true },
+  "get-studio": { title: "See a studio or build day", ...READ },
+  "get-studio-item": { title: "Get a studio shelf item", ...READ },
 };
 
 /** A server with everything registered and every tool annotated */
-function buildServer(): McpServer {
-  const s = new McpServer({ name: "rtp-relational-tech", version: VERSION });
+function buildServer(scope: Scope = null): McpServer {
+  const s = new McpServer({ name: "rtp-relational-tech", version: VERSION }, { instructions: serverInstructions(scope) });
   // Annotate at registration, so no tool can be added without passing here
   const register = s.tool.bind(s) as (...args: unknown[]) => ReturnType<McpServer["tool"]>;
   (s as unknown as { tool: typeof register }).tool = (...args: unknown[]) => {
@@ -1672,9 +1901,9 @@ function buildServer(): McpServer {
   registerResources(s);
   registerBuilderResources(s);
   registerTools(s);
-  registerBuilderTools(s);
+  registerBuilderTools(s, scope);
   registerPrompts(s);
-  registerBuilderPrompts(s);
+  registerBuilderPrompts(s, scope);
   return s;
 }
 
@@ -1687,7 +1916,10 @@ const PORT = parseInt(process.env.PORT ?? "3000", 10);
 
 async function startStdio() {
   const transport = new StdioServerTransport();
-  await buildServer().connect(transport);
+  // RTP_MCP_ROOM scopes a local server the way /s/<key>/mcp scopes the hosted one
+  const roomKey = process.env.RTP_MCP_ROOM?.trim();
+  const scope = roomKey ? (await fetchRoom(roomKey)).room : null;
+  await buildServer(scope).connect(transport);
   console.error("RTP Relational Tech MCP server running on stdio");
 }
 
@@ -1738,7 +1970,10 @@ async function startHTTP() {
       return;
     }
 
-    if (url.pathname === "/mcp") {
+    // /mcp is the whole commons; /s/<key>/mcp is the same server standing
+    // inside one build day or studio
+    const roomPath = /^\/s\/([^/]+)\/mcp\/?$/.exec(url.pathname);
+    if (url.pathname === "/mcp" || roomPath) {
       for (const [k, v] of Object.entries(CORS_HEADERS)) res.setHeader(k, v);
       if (req.method === "OPTIONS") {
         res.writeHead(204);
@@ -1766,7 +2001,16 @@ async function startHTTP() {
 
         // No session id: an initialize request opens one. Anything else is
         // answered by a throwaway transport with the SDK's own 400.
-        const perSessionServer = buildServer();
+        let scope: Scope = null;
+        if (roomPath) {
+          try {
+            scope = (await fetchRoom(decodeURIComponent(roomPath[1]))).room;
+          } catch (err) {
+            jsonRpcError(res, 404, -32002, `No room at this address: ${err instanceof Error ? err.message : String(err)} Check the key, or connect to /mcp for the whole commons.`);
+            return;
+          }
+        }
+        const perSessionServer = buildServer(scope);
         const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (id) => {
@@ -2134,6 +2378,10 @@ const LANDING_HTML = `<!DOCTYPE html>
   <p>Once connected, invoke the <code>practice-guide</code> prompt to put your AI in a Neighboring Commons practice-guide stance for the rest of the conversation: relationships-first, asset-based, citing practitioners by name, calibrating confidence honestly.</p>
   <p>Building a tool? Invoke <code>relational-builder-stance</code> instead. It loads the principles and working practices <a href="https://relationalbuilder.org">Relational Builder</a> builds by, so Claude Code, Cursor, Lovable, or a chat window builds from the same ground: the first build as the core loop alive, one seeded neighbor, every post opening a path to a person, a look that comes from the place.</p>
 
+  <h2>A room of your own: one address per studio or build day</h2>
+  <p>Hosting a build day, or keeping a studio? Hand out the server's address with your key in it: <span class="endpoint">https://mcp.relationaltechproject.org/s/YOURCODE/mcp</span>. The key is the build day's event code, or a studio's slug. Everything a builder's AI reaches for is then already about your place: your wall, the examples on your shelf, and, when the day belongs to a studio, the studio's own principles and library. A build day is a small studio, so the same address keeps working after the day ends. A live event code opens its studio's private shelf, exactly as it does at Relational Builder's door; a studio slug alone shows only what the studio has shared.</p>
+  <h2>Share what you built, wherever you built it</h2>
+  <p>Ask your AI to share your build. In a room it goes on that room's wall. Anywhere else it goes to the <a href="https://relationalbuilder.org/show/OPEN">open wall</a>: you give your email, a link arrives, and the card goes up when you open it. Your address is never shown. A way to reach you goes on the card only if you offer one. Your AI is told to ask once, and to take no for an answer.</p>
   <h2>At a community build day with your own tools</h2>
   <p>Invoke the <code>build-day</code> prompt with the event code from the room's slide. Your AI sets the Builder stance, looks at what the room has already shared, pulls the city's live open data when the day has some, sizes the build for an afternoon, and when something works pins it to the room's demo wall with <code>share-to-build-day-wall</code>, next to the builds made in the Builder itself. Prefer email? Send the project to the build day inbox on the slide with the event code in the subject line, a link, and a screenshot.</p>
 
@@ -2149,7 +2397,7 @@ const LANDING_HTML = `<!DOCTYPE html>
 
   <h2>What's in the toolbox</h2>
   <p><strong>{{TOOL_COUNT}} tools</strong>: {{TOOLS}}</p>
-  <p class="quiet">Two of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue) and <code>share-to-build-day-wall</code>. The rest only read.</p>
+  <p class="quiet">Three of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue), <code>share-to-build-day-wall</code>, and <code>share-build</code> (a room's wall, or the open wall once you confirm by email). The rest only read.</p>
   <p><strong>8 prompts</strong>: <code>practice-guide</code>, <code>relational-builder-stance</code>, <code>build-day</code>, <code>design-neighborhood-tool</code>, <code>assess-relational-soil</code>, <code>create-builder-action-plan</code>, <code>remix-existing-tool</code>, <code>create-build-plan</code></p>
   <p><strong>12 resources</strong>: 9 methodology docs at <code>rtp://knowledge/*</code> (queried live from the commons) and 3 at <code>rtp://builder/*</code> — Relational Builder's principles, practices, and domain frames, generated from its source on every deploy</p>
 

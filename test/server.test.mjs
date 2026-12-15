@@ -1,8 +1,10 @@
 // Boots the built server on a spare port and checks the things a client
-// depends on. Nothing here calls the commons: tools/list is local.
+// depends on. Nothing here calls the commons: tools/list is local, and the
+// Builder's bridge is a stub in this file.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
 const PORT = 39000 + Math.floor(Math.random() * 900);
@@ -11,6 +13,35 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 const HEADERS = { "content-type": "application/json", accept: "application/json, text/event-stream" };
 let child;
 
+// A stand-in for the Builder's commons-bridge: one build day (BUILDJAM,
+// inside Test Studio), and a record of what was shared.
+const BRIDGE_PORT = PORT + 1000;
+const shared = [];
+const ROOM = {
+  room: { key: "BUILDJAM", kind: "event", name: "Build Jam", live: true, takes_cards: true, event_date: null, place: "Outer Sunset", studio: { slug: "test", label: "Test Studio", access: "gated" } },
+  wall_url: "https://example.org/show/BUILDJAM",
+  gallery_url: "https://example.org/gallery?shelf=event:BUILDJAM",
+  wall: [{ project_name: "Fog Line", builder_name: "Ana", submitted_via: "mcp" }],
+  shelf: [{ title: "Sunset Tool Shed", summary: "A lending library" }],
+  library: { sees: "studio", principles: [{ id: "p1", title: "Start with a neighbor", summary: null, body: "Not with a feature." }], items: [{ id: "i1", kind: "example", title: "Stoop Swap", summary: "Swap shelf", url: null, attribution: null, tags: [] }] },
+};
+const bridge = createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    const b = JSON.parse(raw || "{}");
+    const send = (status, json) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(json)); };
+    if (b.action === "room") return String(b.key).toUpperCase() === "BUILDJAM" ? send(200, ROOM) : send(404, { error: "No build day or studio goes by that key." });
+    if (b.action === "share") {
+      shared.push(b);
+      return b.event_code
+        ? send(200, { ok: true, event: { code: b.event_code, name: "Build Jam" }, wall_url: ROOM.wall_url, entry: { id: "x" } })
+        : send(200, { ok: true, pending: true, event: { code: "OPEN", name: "The open wall" }, wall_url: "https://example.org/show/OPEN" });
+    }
+    send(400, { error: "Unknown action" });
+  });
+});
+
 /** A JSON-RPC reply, whether it came back as JSON or as one SSE message */
 async function body(res) {
   const text = await res.text();
@@ -18,24 +49,28 @@ async function body(res) {
   return JSON.parse(data ? data.slice(6) : text);
 }
 
-const rpc = (payload, extra = {}) =>
-  fetch(`${BASE}/mcp`, { method: "POST", headers: { ...HEADERS, ...extra }, body: JSON.stringify(payload) });
+const rpc = (payload, extra = {}, path = "/mcp") =>
+  fetch(`${BASE}${path}`, { method: "POST", headers: { ...HEADERS, ...extra }, body: JSON.stringify(payload) });
 
-async function openSession() {
+async function openSession(path = "/mcp") {
   const res = await rpc({
     jsonrpc: "2.0", id: 1, method: "initialize",
     params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
-  });
+  }, {}, path);
   const sid = res.headers.get("mcp-session-id");
   const init = await body(res);
   await rpc({ jsonrpc: "2.0", method: "notifications/initialized" }, { "mcp-session-id": sid });
   return { sid, init, res };
 }
 
+const call = async (sid, name, args) =>
+  (await body(await rpc({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } }, { "mcp-session-id": sid }))).result;
+
 before(async () => {
+  await new Promise((r) => bridge.listen(BRIDGE_PORT, "127.0.0.1", r));
   child = spawn(process.execPath, ["dist/index.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(PORT), RTP_MCP_TRANSPORT: "http" },
+    env: { ...process.env, PORT: String(PORT), RTP_MCP_TRANSPORT: "http", RTP_BUILDER_BRIDGE_URL: `http://127.0.0.1:${BRIDGE_PORT}` },
     stdio: "ignore",
   });
   for (let i = 0; i < 50; i++) {
@@ -45,7 +80,7 @@ before(async () => {
   throw new Error("server did not start");
 });
 
-after(() => child?.kill());
+after(() => { child?.kill(); bridge.close(); });
 
 test("health reports the package version", async () => {
   const h = await (await fetch(`${BASE}/health`)).json();
@@ -63,7 +98,7 @@ test("every tool has a title and says whether it only reads", async () => {
   const { sid } = await openSession();
   const list = await body(await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": sid }));
   const tools = list.result.tools;
-  assert.ok(tools.length >= 13);
+  assert.ok(tools.length >= 16);
   for (const t of tools) {
     assert.ok(t.title, `${t.name} has no title`);
     assert.equal(typeof t.annotations?.readOnlyHint, "boolean", `${t.name} has no readOnlyHint`);
@@ -71,7 +106,7 @@ test("every tool has a title and says whether it only reads", async () => {
     assert.ok(t.name.length <= 64);
   }
   const writers = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
-  assert.deepEqual(writers, ["share-to-build-day-wall", "submit-contribution"]);
+  assert.deepEqual(writers, ["share-build", "share-to-build-day-wall", "submit-contribution"]);
 });
 
 test("a session id the server does not know gets 404, so clients start over", async () => {
@@ -114,4 +149,55 @@ test("the landing page describes this server, not an older one", async () => {
 
 test("unknown paths are a plain 404", async () => {
   assert.equal((await fetch(`${BASE}/nope`)).status, 404);
+});
+
+test("a room address opens a session that knows where it is", async () => {
+  const { sid, init } = await openSession("/s/BUILDJAM/mcp");
+  assert.ok(sid);
+  assert.match(init.result.instructions, /Build Jam/);
+  assert.match(init.result.instructions, /Test Studio/);
+  const studio = await call(sid, "get-studio", {});
+  const text = studio.content[0].text;
+  assert.match(text, /Start with a neighbor/);
+  assert.match(text, /Stoop Swap/);
+  assert.match(text, /Sunset Tool Shed/);
+  assert.match(text, /Fog Line/);
+});
+
+test("the plain address carries no room, and says how to share", async () => {
+  const { sid, init } = await openSession();
+  assert.match(init.result.instructions, /ask once/);
+  const res = await call(sid, "get-studio", {});
+  assert.equal(res.isError, true);
+});
+
+test("a room address with a key nobody holds is a 404 that says so", async () => {
+  const res = await rpc({
+    jsonrpc: "2.0", id: 1, method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
+  }, {}, "/s/NOPE/mcp");
+  assert.equal(res.status, 404);
+  assert.equal((await body(res)).error.code, -32002);
+});
+
+test("share-build goes to the room's wall in a room, and never without a yes", async () => {
+  const { sid } = await openSession("/s/BUILDJAM/mcp");
+  const before = shared.length;
+  const held = await call(sid, "share-build", { project_name: "Porch Light", builder_confirmed: false });
+  assert.match(held.content[0].text, /Not shared yet/);
+  assert.equal(shared.length, before);
+  const done = await call(sid, "share-build", { project_name: "Porch Light", builder_confirmed: true });
+  assert.match(done.content[0].text, /On the wall/);
+  assert.equal(shared.at(-1).event_code, "BUILDJAM");
+});
+
+test("with no room, share-build is the open wall: an email, then a link only the builder can open", async () => {
+  const { sid } = await openSession();
+  const before = shared.length;
+  const noEmail = await call(sid, "share-build", { project_name: "Porch Light", builder_confirmed: true });
+  assert.equal(noEmail.isError, true);
+  assert.equal(shared.length, before);
+  const sent = await call(sid, "share-build", { project_name: "Porch Light", email: "ana@example.org", builder_confirmed: true });
+  assert.match(sent.content[0].text, /confirmation link/);
+  assert.equal(shared.at(-1).event_code, undefined);
 });
