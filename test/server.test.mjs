@@ -163,6 +163,28 @@ test("the landing page describes this server, not an older one", async () => {
   assert.ok(html.includes("share-to-build-day-wall"));
 });
 
+test("the landing page counts what the server really has", async () => {
+  const { sid } = await openSession();
+  const prompts = (await body(await rpc({ jsonrpc: "2.0", id: 6, method: "prompts/list" }, { "mcp-session-id": sid }))).result.prompts;
+  const html = await (await fetch(`${BASE}/`)).text();
+  assert.ok(html.includes(`<strong>${prompts.length} prompts</strong>`), "prompt count is stale");
+  for (const name of ["start-here", "find-builders", "offer-to-studio"]) assert.ok(html.includes(name));
+  assert.ok(!html.includes("\u2014"), "an em dash crept into the copy");
+});
+
+test("start-here hands over the stance to tools-only clients, and the build day one in a room", async () => {
+  const plain = await openSession();
+  const build = (await call(plain.sid, "start-here", { neighborhood: "Outer Sunset" })).content[0].text;
+  assert.match(build, /get-builder-guidance/);
+  assert.match(build, /Outer Sunset/);
+  const practice = (await call(plain.sid, "start-here", { mode: "practice" })).content[0].text;
+  assert.match(practice, /practice guide/);
+  const room = await openSession("/s/BUILDJAM/mcp");
+  const day = (await call(room.sid, "start-here", {})).content[0].text;
+  assert.match(day, /community build day/);
+  assert.match(day, /BUILDJAM/);
+});
+
 test("unknown paths are a plain 404", async () => {
   assert.equal((await fetch(`${BASE}/nope`)).status, 404);
 });

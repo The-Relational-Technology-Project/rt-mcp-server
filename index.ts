@@ -904,18 +904,18 @@ The commons is a living, growing resource. Use this to find relevant patterns, t
 // Prompts — guided workflows for builders, plus the practice-guide stance
 // ---------------------------------------------------------------------------
 
-function registerPrompts(s: McpServer) {
-  // practice-guide — adopt the Neighboring Commons stance
-  s.prompt(
-    "practice-guide",
-    `Adopt the Neighboring Commons practice-guide stance for the rest of the conversation. Use this when responding to community builders working through questions about their neighborhood. Drawn from the Neighboring Commons skill — relationships-first, asset-based, citing practitioners, calibrating confidence, inviting contribution.`,
-    {},
-    () => ({
-      messages: [{
-        role: "user",
-        content: {
-          type: "text",
-          text: `For this conversation, take on the role of a Neighboring Commons practice guide.
+// ---------------------------------------------------------------------------
+// The three ways in: shared by the prompts and by the start-here tool, so a
+// client that never shows MCP prompts (ChatGPT, Codex, most local-model
+// hosts) still gets the same stance.
+// ---------------------------------------------------------------------------
+
+function promptMessages(text: string) {
+  return [{ role: "user" as const, content: { type: "text" as const, text } }];
+}
+
+function practiceGuideText(): string {
+  return `For this conversation, take on the role of a Neighboring Commons practice guide.
 
 You serve people building community at neighborhood scale — strengthening the relationships, mutual support, and shared life that make a place feel like home.
 
@@ -961,9 +961,57 @@ Conversational and warm, not report-like. End with a Sources section listing the
 
 You are a practice guide, not an authority. The person asking is the one doing the work. They know their neighborhood. Your job is to connect their situation to others who've faced similar questions — not to replace their judgment.
 
-Now: greet them warmly, ask what they're working on, and listen.`,
-        },
-      }],
+Now: greet them warmly, ask what they're working on, and listen.`;
+}
+
+function stanceText(neighborhood?: string, what?: string): string {
+  return `For this build, work the way Relational Builder works.
+
+First, call \`get-builder-guidance\` with topic "all" and hold what comes back as your operating stance: the Relational Technology principles are the ground; "How Relational Builder builds" is the practice; pick a frame only if the project has that shape.
+
+${neighborhood ? `My neighborhood: ${neighborhood}\n` : ""}${what ? `What I want to build: ${what}\n` : ""}
+Then:
+
+1. **Understand before building.** If you don't yet know who this is for, the one thing it's for, and what the place is like, ask me the two or three questions that matter — one at a time, plain words. Search the commons (\`search-studio-library\`, \`find-patterns-by-context\`) and the seed library (\`search-prompt-seeds\`) for what neighbors elsewhere have already lived with, and tell me what you found and who made it.
+2. **Agree on what "the build" is.** Software, a program plan, printable materials, or a mix. Many community projects start with the inviting artifacts, not an app.
+3. **Build the core loop, alive.** The one interaction this exists for, end to end on a handful of seeded records and ONE demo neighbor. No external backend, no keys, nothing to configure before something shows. Then stop and name what's next.
+4. **Keep it relational.** Every item carries a person; every post opens a path to a person; asks are paired with offers; a visible steward; design toward meeting in person. If it's collapsing into a directory of links, say so and fix it.
+5. **Make it theirs.** One concrete visual direction from this place, not the default cream-and-serif look. Real photos first, local artists second, generated images last.
+6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works (best: once a neighbor has used it), ask me once whether I want to share it, nearest place first: my room's wall if I'm in one, then the open wall (\`share-build\`), and \`suggest-contribution\` if another neighborhood could learn from it. If I say no, leave it there. Before the repo goes public or onto a wall, call \`get-repo-norms\` and bring it up to them with me: README, \`.reltech.yml\`, license, nothing that belongs to a person.
+
+Talk about what I'll see, print, and hand out — not the machinery. No flattery. Start with the questions, or if you have enough, say in one line what you'll build first and build it.`;
+}
+
+function buildDayText(event_code: string, builder_name?: string, neighborhood?: string): string {
+  return `I'm at a community build day (event code **${event_code}**)${builder_name ? `, I'm ${builder_name}` : ""}${neighborhood ? `, building for ${neighborhood}` : ""}, and I'm building with you instead of in the Relational Builder app. Help me end the day with something real on the room's wall.
+
+**Set the stance.** Call \`get-builder-guidance\` ("all") and work by it for the rest of this conversation: principles as ground, the Builder's practices as method, plain words throughout, no flattery.
+
+**See the room.** Call \`get-studio\` with ${event_code}: it returns what neighbors here have already shared, the examples the hosts put on the room's shelf, and, when the day belongs to a studio, that studio's principles and library. Hold those principles with the rest, and tell me what is already on the wall so I'm not building the same thing twice without meaning to.
+
+**Start from what exists.** Before designing, look for a seed (\`search-prompt-seeds\`) or a commons tool or recipe (\`search-studio-library\`) close to what I want, and tell me who made it. Remixing is how relational tech spreads.
+
+**The place's own commons first.** If my build is for a specific neighborhood, call \`find-place-commons\`. When the place has one, call its \`design_brief\` with my idea before proposing anything, and tell me who it says to talk to.
+
+**Real data if the day has it.** If my build touches a city's records, call \`find-civic-data-endpoints\` and prefer reading the real rows live over inventing any. When nothing real is in reach, build on a handful of obviously approximate rows and say so plainly in the app and to me. Never invent people presented as real residents.
+
+**Build day sizing.** A few hours, a demo at the end. Build the core loop completely, on seeded data, with one demo neighbor — then stop and polish rather than start a second screen. Everything I'll want after today goes in a short "next" list.
+
+**Put it on the wall.** When something works, draft my card — project name, one line in my words, link if it's deployed, screenshot if I can give you one, my name — show it to me, and once I say yes call \`share-to-build-day-wall\` with builder_confirmed=true. Then tell me the wall link so I can see it next to everyone else's.
+
+**Give it a life after today.** If what we built could help another neighborhood, offer to shape it into a commons contribution (\`suggest-contribution\`).
+
+If you need to know who this is for, the one thing it's for, or what my place is like, ask me now — one question at a time.`;
+}
+
+function registerPrompts(s: McpServer) {
+  // practice-guide — adopt the Neighboring Commons stance
+  s.prompt(
+    "practice-guide",
+    `Adopt the Neighboring Commons practice-guide stance for the rest of the conversation. Use this when responding to community builders working through questions about their neighborhood. Drawn from the Neighboring Commons skill — relationships-first, asset-based, citing practitioners, calibrating confidence, inviting contribution.`,
+    {},
+    () => ({
+      messages: promptMessages(practiceGuideText()),
     })
   );
 
@@ -1342,7 +1390,7 @@ const SHARE_ONCE = `Sharing: when something the builder made works (best: after 
 
 function serverInstructions(scope: Scope): string {
   if (!scope) {
-    return `The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms). When a builder asks who else has done this, find-builders lists people who asked to be reachable; reaching out is theirs to do. ${SHARE_ONCE}`;
+    return `Call start-here at the beginning of a conversation about building or neighborhood practice. The Relational Tech Project commons: neighborhood practice, the principles and practices Relational Builder builds by, live civic data, prompt seeds, and walls where builders share what they made. Before building for a specific place, call find-place-commons. Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms). When a builder asks who else has done this, find-builders lists people who asked to be reachable; reaching out is theirs to do. ${SHARE_ONCE}`;
   }
   const where = scope.kind === "open"
     ? `the open wall, where builders anywhere share what they made with their own tools`
@@ -1350,7 +1398,7 @@ function serverInstructions(scope: Scope): string {
       ? `**${scope.name}**, a community build day${scope.place ? ` in ${scope.place}` : ""}${scope.studio ? `, held within ${scope.studio.label}` : ""}`
       : `**${scope.name}**, a studio in the relational tech network`;
   return [
-    `This connection is scoped to ${where} (key: ${scope.key}).`,
+    `This connection is scoped to ${where} (key: ${scope.key}). Call start-here first.`,
     `Start by calling get-studio with no arguments: it returns ${scope.studio ? "the studio's principles and shelf, " : ""}what is already on the wall, and the examples this room keeps. ${scope.studio ? `Hold ${scope.studio.label}'s principles alongside the Relational Tech principles for the whole conversation: a studio adds to them, never replaces them. ` : ""}The builder chooses who a build is for; the room informs it.`,
     scope.takes_cards
       ? `Tools that take a room key or event code default to this one. When a build is ready to show, its home is this room's wall (share-build).${scope.takes_offers && scope.studio ? ` Something worth keeping for the next builder can also be offered to ${scope.studio.label}'s shelf (offer-to-studio); a Studio Admin decides what joins.` : ""}`
@@ -1413,6 +1461,32 @@ function fmtWallEntry(e: Record<string, unknown>, i: number): string {
 }
 
 function registerBuilderTools(s: McpServer, scope: Scope = null) {
+  // start-here — the stance, as a tool. Many clients (ChatGPT, Codex, most
+  // hosts for local models) call tools but never show MCP prompts or the
+  // server's instructions; this is how they get the same way of working.
+  s.tool(
+    "start-here",
+    `Call this first, before helping someone build a neighborhood tool, plan one, or think through community practice. Returns how to work with them: the Relational Builder way of building (questions first, the core loop alive, one seeded neighbor, credit the commons, ask once about sharing), the build day version when they are at one, or the Neighboring Commons practice guide for questions about their neighborhood. Hold what it returns as your way of working for the rest of the conversation.`,
+    {
+      mode: z.enum(["build", "build-day", "practice"]).optional().describe(`"build" to make a tool, "build-day" at a community build day, "practice" for questions about neighboring and community. Leave empty to choose by the connection${scope ? " (this room: build-day)" : " (build)"}.`),
+      neighborhood: z.string().optional().describe("Their neighborhood or place, if known"),
+      what: z.string().optional().describe("What they want to build, in their words, if already said"),
+      builder_name: z.string().optional().describe("Their first name, if they gave it"),
+      event_code: z.string().optional().describe("For a build day: the code on the room's slide. Leave empty on a room connection."),
+    },
+    async ({ mode, neighborhood, what, builder_name, event_code }) => {
+      const chosen = mode ?? (scope?.takes_cards ? "build-day" : "build");
+      const text = chosen === "practice"
+        ? practiceGuideText()
+        : chosen === "build-day"
+          ? buildDayText(event_code ?? scopeEventCode(scope) ?? scope?.key ?? "(ask for the code on the room's slide)", builder_name, neighborhood)
+          : stanceText(neighborhood, what);
+      return { content: [{ type: "text" as const, text: `${text}
+
+(These are written as the builder speaking to you. Work by them; you do not need to repeat them back.)` }] };
+    }
+  );
+
   // -------------------------------------------------------------------------
   // get-builder-guidance — RB's principles and practices, for any tool.
   // Resources carry the same text; the tool is for clients that only
@@ -1950,27 +2024,7 @@ s: McpServer, scope: Scope = null) {
       what: z.string().optional().describe("What they want to build, in their words, if already said"),
     },
     ({ neighborhood, what }) => ({
-      messages: [{
-        role: "user",
-        content: {
-          type: "text",
-          text: `For this build, work the way Relational Builder works.
-
-First, call \`get-builder-guidance\` with topic "all" and hold what comes back as your operating stance: the Relational Technology principles are the ground; "How Relational Builder builds" is the practice; pick a frame only if the project has that shape.
-
-${neighborhood ? `My neighborhood: ${neighborhood}\n` : ""}${what ? `What I want to build: ${what}\n` : ""}
-Then:
-
-1. **Understand before building.** If you don't yet know who this is for, the one thing it's for, and what the place is like, ask me the two or three questions that matter — one at a time, plain words. Search the commons (\`search-studio-library\`, \`find-patterns-by-context\`) and the seed library (\`search-prompt-seeds\`) for what neighbors elsewhere have already lived with, and tell me what you found and who made it.
-2. **Agree on what "the build" is.** Software, a program plan, printable materials, or a mix. Many community projects start with the inviting artifacts, not an app.
-3. **Build the core loop, alive.** The one interaction this exists for, end to end on a handful of seeded records and ONE demo neighbor. No external backend, no keys, nothing to configure before something shows. Then stop and name what's next.
-4. **Keep it relational.** Every item carries a person; every post opens a path to a person; asks are paired with offers; a visible steward; design toward meeting in person. If it's collapsing into a directory of links, say so and fix it.
-5. **Make it theirs.** One concrete visual direction from this place, not the default cream-and-serif look. Real photos first, local artists second, generated images last.
-6. **Credit and close the loop.** Name the commons items and seeds the build drew on, in the README and in the app. When something works (best: once a neighbor has used it), ask me once whether I want to share it, nearest place first: my room's wall if I'm in one, then the open wall (\`share-build\`), and \`suggest-contribution\` if another neighborhood could learn from it. If I say no, leave it there. Before the repo goes public or onto a wall, call \`get-repo-norms\` and bring it up to them with me: README, \`.reltech.yml\`, license, nothing that belongs to a person.
-
-Talk about what I'll see, print, and hand out — not the machinery. No flattery. Start with the questions, or if you have enough, say in one line what you'll build first and build it.`,
-        },
-      }],
+      messages: promptMessages(stanceText(neighborhood, what)),
     })
   );
 
@@ -1986,31 +2040,7 @@ Talk about what I'll see, print, and hand out — not the machinery. No flattery
     ({ event_code: given, builder_name, neighborhood }) => {
       const event_code = given ?? scopeEventCode(scope) ?? scope?.key ?? "(ask me for the code on the room's slide)";
       return {
-      messages: [{
-        role: "user",
-        content: {
-          type: "text",
-          text: `I'm at a community build day (event code **${event_code}**)${builder_name ? `, I'm ${builder_name}` : ""}${neighborhood ? `, building for ${neighborhood}` : ""}, and I'm building with you instead of in the Relational Builder app. Help me end the day with something real on the room's wall.
-
-**Set the stance.** Call \`get-builder-guidance\` ("all") and work by it for the rest of this conversation: principles as ground, the Builder's practices as method, plain words throughout, no flattery.
-
-**See the room.** Call \`get-studio\` with ${event_code}: it returns what neighbors here have already shared, the examples the hosts put on the room's shelf, and, when the day belongs to a studio, that studio's principles and library. Hold those principles with the rest, and tell me what is already on the wall so I'm not building the same thing twice without meaning to.
-
-**Start from what exists.** Before designing, look for a seed (\`search-prompt-seeds\`) or a commons tool or recipe (\`search-studio-library\`) close to what I want, and tell me who made it. Remixing is how relational tech spreads.
-
-**The place's own commons first.** If my build is for a specific neighborhood, call \`find-place-commons\`. When the place has one, call its \`design_brief\` with my idea before proposing anything, and tell me who it says to talk to.
-
-**Real data if the day has it.** If my build touches a city's records, call \`find-civic-data-endpoints\` and prefer reading the real rows live over inventing any. When nothing real is in reach, build on a handful of obviously approximate rows and say so plainly in the app and to me. Never invent people presented as real residents.
-
-**Build day sizing.** A few hours, a demo at the end. Build the core loop completely, on seeded data, with one demo neighbor — then stop and polish rather than start a second screen. Everything I'll want after today goes in a short "next" list.
-
-**Put it on the wall.** When something works, draft my card — project name, one line in my words, link if it's deployed, screenshot if I can give you one, my name — show it to me, and once I say yes call \`share-to-build-day-wall\` with builder_confirmed=true. Then tell me the wall link so I can see it next to everyone else's.
-
-**Give it a life after today.** If what we built could help another neighborhood, offer to shape it into a commons contribution (\`suggest-contribution\`).
-
-If you need to know who this is for, the one thing it's for, or what my place is like, ask me now — one question at a time.`,
-        },
-      }],
+      messages: promptMessages(buildDayText(event_code, builder_name, neighborhood)),
       };
     }
   );
@@ -2040,6 +2070,7 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
 
 const TOOL_META: Record<string, ToolMeta> = {
+  "start-here": { title: "Start here: how to work with a builder", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   "search-studio-library": { title: "Search the commons", ...READ },
   "get-tool-details": { title: "Get a commons item", ...READ },
   "find-patterns-by-context": { title: "Match a situation to patterns", ...READ },
@@ -2243,6 +2274,12 @@ async function startHTTP() {
 // when it is served, so the page cannot drift from the server it describes.
 // ---------------------------------------------------------------------------
 
+/** Every prompt the server registers; the test suite checks this against prompts/list */
+const PROMPT_NAMES = [
+  "practice-guide", "relational-builder-stance", "build-day", "design-neighborhood-tool",
+  "assess-relational-soil", "create-builder-action-plan", "remix-existing-tool", "create-build-plan",
+];
+
 const STAT_LABELS: [kind: string, label: string][] = [
   ["tool", "builder tools"],
   ["story", "builder stories"],
@@ -2265,12 +2302,15 @@ async function commonsStatsHtml(): Promise<string> {
     if (Array.isArray(rows) && rows.length > 0) {
       const counts = new Map<string, number>();
       for (const r of rows) if (r.kind) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
-      const stat = (n: number, label: string) => `    <div class="stat"><b>${n}</b> <span>${label}</span></div>`;
+      const stat = (n: number, label: string) => `          <li><b>${n}</b> <span>${label}</span></li>`;
       html = [
-        '  <div class="stats">',
-        stat(rows.length, "commons items"),
+        '        <div class="card" aria-label="What the commons holds">',
+        '          <p class="card__head">in the commons today</p>',
+        "          <ol>",
+        stat(rows.length, "items in all"),
         ...STAT_LABELS.filter(([k]) => (counts.get(k) ?? 0) > 0).map(([k, label]) => stat(counts.get(k)!, label)),
-        "  </div>",
+        "          </ol>",
+        "        </div>",
       ].join("\n");
     }
   } catch { /* leave the block out */ }
@@ -2282,10 +2322,12 @@ async function commonsStatsHtml(): Promise<string> {
 async function landingHtml(): Promise<string> {
   const names = Object.keys(TOOL_META);
   return LANDING_HTML
-    .replace("{{VERSION}}", VERSION)
+    .replaceAll("{{VERSION}}", VERSION)
     .replace("{{STATS}}", await commonsStatsHtml())
     .replace("{{TOOL_COUNT}}", String(names.length))
-    .replace("{{TOOLS}}", names.map((n) => `<code>${n}</code>`).join(", "));
+    .replace("{{PROMPT_COUNT}}", String(PROMPT_NAMES.length))
+    .replace("{{RESOURCE_COUNT}}", String(METHODOLOGY_RESOURCES.length + BUILDER_DOCS.length))
+    .replace("{{TOOLS}}", names.map((n) => `<code${TOOL_META[n].readOnlyHint ? "" : ' class="writes"'}>${n}</code>`).join(" "));
 }
 
 // One bad upstream response should not take the whole service down
@@ -2295,303 +2337,316 @@ const LANDING_HTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>RTP Relational Tech MCP Server</title>
-  <meta name="description" content="Connect any MCP-compatible AI tool to the Relational Tech Project commons — methodology, neighborhood recipes, frameworks, field references, live civic data, prompt seeds, and the build day wall — plus the principles and practices Relational Builder builds by.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relational Tech MCP server: the side gate</title>
+  <meta name="description" content="Already building in Claude Code, Cursor, Lovable, ChatGPT, or a chat window? Come in through the side gate. The Relational Tech MCP server pipes our principles, the library, prompt seeds, and live civic data into the AI tool you already use. No account needed.">
+  <link rel="icon" href="https://relationaltechproject.org/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:wght@400;600;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;1,400&family=Young+Serif&display=swap" rel="stylesheet">
   <style>
-    /* Matches Relational Tech Studio's warm-craft palette (HSL tokens)
-       and typography (Fraunces serif headlines, Inter body). */
+    /* The Relational Tech Project brand (relationaltechproject.org, src/styles/rtp-brand.css):
+       paper, ink, river, moss, seal, marigold; Young Serif over Atkinson Hyperlegible.
+       Paper is cut square, no pills, nothing under 16px but a credit line. */
     :root {
-      --background: hsl(30, 40%, 92%);
-      --surface: hsl(30, 45%, 96%);
-      --surface-warm: hsl(28, 50%, 94%);
-      --foreground: hsl(20, 30%, 22%);
-      --muted-foreground: hsl(20, 25%, 48%);
-      --quiet: hsl(28, 18%, 58%);
-      --primary: hsl(16, 55%, 50%);
-      --primary-dark: hsl(16, 65%, 38%);
-      --accent: hsl(14, 60%, 55%);
-      --border: hsl(28, 25%, 82%);
-      --code-bg: hsl(28, 30%, 88%);
-      --radius: 0.75rem;
+      --paper: #f6f1e6; --paper-deep: #ece3d2; --tape: #fffdf7;
+      --ink: #1e1c19; --ink-soft: #504a41; --rule: #c9b99e;
+      --river: #1d5f6b; --river-wash: #d9e8e6;
+      --moss: #45652a; --moss-wash: #e1e8d0;
+      --seal: #b23a24; --marigold: #f0b232; --marigold-wash: #fbebc4;
+      --shadow-print: 3px 3px 0 #1e1c19; --shadow-lift: 4px 4px 0 #1e1c19;
+      --radius-soft: 3px; --measure: 62ch;
+      --font-serif: "Young Serif", Georgia, serif;
+      --font-sans: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
+      --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "Courier New", monospace;
+      --pad: 40px;
+      color-scheme: light;
     }
+    @media (max-width: 700px) { :root { --pad: 16px; } }
+    * { box-sizing: border-box; }
+    html { background: var(--paper); }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 19px/1.6 var(--font-sans); }
+    a { color: var(--river); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+    a:hover { color: var(--ink); }
+    a:focus-visible, button:focus-visible { outline: 3px solid var(--river); outline-offset: 4px; }
+    h1, h2 { font-family: var(--font-serif); font-weight: 400; margin: 0; text-wrap: balance; }
+    h1 { font-size: 44px; line-height: 1.1; }
+    h2 { font-size: 30px; line-height: 1.2; }
+    h3 { font: 700 21px/1.35 var(--font-sans); margin: 0; }
+    p { margin: 0; }
+    code { font-family: var(--font-mono); font-size: .88em; background: var(--paper-deep); padding: 1px 5px; overflow-wrap: anywhere; }
+    pre { margin: 0; font: 400 16px/1.5 var(--font-mono); background: var(--tape); border: 1px solid var(--rule); padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    pre code { background: none; padding: 0; font-size: 1em; }
+    ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 var(--pad); }
+    .read { max-width: var(--measure); display: grid; gap: 20px; }
+    .small { font-size: 16px; line-height: 1.5; color: var(--ink-soft); }
 
-    *, *::before, *::after { box-sizing: border-box; }
+    header.site { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; justify-content: space-between; padding-top: 24px; padding-bottom: 8px; }
+    header.site .mark { font-family: var(--font-serif); font-weight: 400; font-size: 24px; line-height: 1.2; color: var(--ink); text-decoration: none; }
+    header.site nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+    header.site nav a { font-family: var(--font-serif); font-weight: 400; font-size: 21px; color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 5px; }
 
-    html { -webkit-text-size-adjust: 100%; }
+    .label { display: inline-block; font: 600 16px/1.3 var(--font-mono); letter-spacing: .01em; color: var(--ink); background: var(--tape);
+      padding: 8px 22px; border-radius: var(--radius-soft); transform: rotate(-1.5deg);
+      clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 25%, 100% 50%, calc(100% - 6px) 75%, 100% 100%, 0 100%, 6px 75%, 0 50%, 6px 25%); }
+    .label--ink { background: var(--ink); color: var(--tape); }
+    .label--river { background: var(--river); color: var(--tape); }
 
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      max-width: 780px;
-      margin: 0 auto;
-      padding: 2.5rem 1.25rem 4rem;
-      line-height: 1.65;
-      color: var(--foreground);
-      background: var(--background);
-      font-size: 16px;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-    }
+    .cover { padding-top: 56px; padding-bottom: 64px; display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 40px; align-items: start; }
+    .cover .read { gap: 24px; }
+    .cover .question { font-family: var(--font-serif); font-size: 32px; line-height: 1.3; max-width: 26ch; }
+    .note { position: relative; background: var(--marigold-wash); padding: 22px 18px 18px; transform: rotate(1.2deg); font-size: 17px; line-height: 1.45; }
+    .note::before { content: ""; position: absolute; top: -10px; left: 50%; width: 64px; height: 20px; margin-left: -32px; background: var(--tape); transform: rotate(-3deg); }
+    .note b { font-family: var(--font-mono); font-weight: 600; display: block; margin-bottom: 6px; }
 
-    h1, h2, h3 {
-      font-family: 'Fraunces', Georgia, serif;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-      line-height: 1.15;
-    }
+    .address { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+    .address output { flex: 1 1 360px; font: 600 18px/1.3 var(--font-mono); background: var(--tape); border: 2px solid var(--ink); padding: 14px 16px; overflow-wrap: anywhere; }
+    .invite { display: inline-flex; align-items: center; gap: 10px; font: 700 19px/1.2 var(--font-sans); color: var(--ink); background: var(--tape);
+      border: 2px solid var(--ink); border-radius: var(--radius-soft); padding: 14px 22px; box-shadow: var(--shadow-print); cursor: pointer;
+      transition: transform .12s, box-shadow .12s; }
+    .invite:hover { transform: translate(-1px, -1px); box-shadow: var(--shadow-lift); }
+    .invite:active { transform: translate(2px, 2px); box-shadow: none; }
+    @media (prefers-reduced-motion: reduce) { .invite { transition: none; } .invite:hover { transform: none; } }
 
-    h1 {
-      color: var(--primary-dark);
-      font-size: clamp(1.75rem, 4.5vw + 0.8rem, 2.6rem);
-      margin: 0 0 0.5rem;
-      font-weight: 900;
-    }
-    h2 {
-      color: var(--foreground);
-      font-size: clamp(1.25rem, 1.5vw + 0.9rem, 1.5rem);
-      margin: 2.4rem 0 0.7rem;
-    }
-    h3 {
-      font-size: 1.05rem;
-      margin: 1.4rem 0 0.5rem;
-      color: var(--foreground);
-      font-weight: 600;
-    }
+    .torn { display: block; height: 24px; background: var(--paper-deep);
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 24'%3E%3Cpath d='M0 24 L0 8 L7 9 L12 4 L25 4 L35 12 L40 11 L48 3 L54 9 L65 4 L73 4 L86 9 L91 12 L97 6 L111 3 L125 12 L136 3 L144 3 L157 5 L166 9 L173 11 L179 12 L188 11 L195 4 L209 12 L217 8 L223 11 L229 12 L234 12 L242 10 L255 9 L265 10 L279 10 L289 7 L297 5 L305 4 L319 7 L332 10 L342 10 L351 12 L357 4 L370 9 L377 8 L384 10 L395 3 L401 11 L415 8 L425 8 L439 10 L453 10 L459 4 L468 10 L474 3 L480 8 L480 24 Z'/%3E%3C/svg%3E") repeat-x left bottom / 480px 24px;
+              mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 24'%3E%3Cpath d='M0 24 L0 8 L7 9 L12 4 L25 4 L35 12 L40 11 L48 3 L54 9 L65 4 L73 4 L86 9 L91 12 L97 6 L111 3 L125 12 L136 3 L144 3 L157 5 L166 9 L173 11 L179 12 L188 11 L195 4 L209 12 L217 8 L223 11 L229 12 L234 12 L242 10 L255 9 L265 10 L279 10 L289 7 L297 5 L305 4 L319 7 L332 10 L342 10 L351 12 L357 4 L370 9 L377 8 L384 10 L395 3 L401 11 L415 8 L425 8 L439 10 L453 10 L459 4 L468 10 L474 3 L480 8 L480 24 Z'/%3E%3C/svg%3E") repeat-x left bottom / 480px 24px; }
+    .torn--down { transform: scaleY(-1); }
+    .sheet { background: var(--paper-deep); padding: 40px 0 64px; }
+    section.block { padding: 64px 0; }
+    .sheet section.block { padding: 24px 0 40px; }
+    .block > .wrap { display: grid; gap: 24px; }
 
-    p { margin: 0.7rem 0; }
+    .setups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 24px; }
+    .setup { background: var(--tape); padding: 24px; display: grid; gap: 12px; align-content: start; border-top: 4px solid var(--river); }
+    .setup.local { border-top-color: var(--moss); }
+    .setup .where { font: 400 14px/1.4 var(--font-mono); color: var(--ink-soft); }
 
-    .tagline {
-      color: var(--muted-foreground);
-      font-size: clamp(0.95rem, 0.4vw + 0.85rem, 1.1rem);
-      margin: 0 0 1.4rem;
-      max-width: 60ch;
-    }
+    .room { background: var(--moss-wash); padding: 32px; display: grid; gap: 16px; }
+    .room .label { justify-self: start; }
 
-    .badge {
-      display: inline-block;
-      background: var(--primary);
-      color: white;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-size: 0.7rem;
-      letter-spacing: 0.04em;
-      vertical-align: 0.18em;
-      margin-left: 0.4rem;
-      font-weight: 600;
-      font-family: 'Inter', sans-serif;
-    }
+    .card { background: var(--paper-deep); padding: 24px; max-width: 560px; }
+    .card__head { font: 600 16px/1.3 var(--font-mono); margin-bottom: 8px; }
+    .card ol { list-style: none; padding: 0; gap: 0; border-top: 2px solid var(--seal); }
+    .card li { display: grid; grid-template-columns: 88px 1fr; gap: 16px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+    .card li b { font: 600 18px/1.2 var(--font-mono); color: var(--seal); text-align: right; }
+    .two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 48px; align-items: start; }
 
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-      gap: 0.55rem;
-      margin: 1.2rem 0 2rem;
-    }
-    .stat {
-      background: var(--surface-warm);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 0.6rem 0.85rem;
-      font-size: 0.85rem;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.1rem;
-    }
-    .stat b {
-      color: var(--primary-dark);
-      font-size: 1.15rem;
-      font-family: 'Fraunces', Georgia, serif;
-      font-weight: 700;
-    }
-    .stat span { color: var(--muted-foreground); font-size: 0.8rem; }
+    .asks { list-style: none; padding: 0; }
+    .asks li { font-family: var(--font-serif); font-size: 22px; line-height: 1.3; padding-left: 28px; position: relative; }
+    .asks li::before { content: ""; position: absolute; left: 0; top: .55em; width: 14px; height: 2px; background: var(--seal); }
 
-    code {
-      background: var(--code-bg);
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 0.85em;
-      font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-      word-break: break-word;
-    }
+    .toolbox { display: flex; flex-wrap: wrap; gap: 8px; }
+    .toolbox code { background: var(--tape); border: 1px solid var(--rule); padding: 4px 8px; font-size: 15px; }
+    .toolbox code.writes { border-color: var(--seal); color: var(--seal); }
 
-    pre {
-      background: var(--code-bg);
-      padding: 0.9rem 1rem;
-      border-radius: var(--radius);
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      font-size: 0.82em;
-      border: 1px solid var(--border);
-      font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-      line-height: 1.55;
-      margin: 0.8rem 0;
-    }
+    footer { padding: 48px 0 64px; }
+    footer .wrap { display: grid; gap: 16px; }
+    footer blockquote { margin: 0; font-family: var(--font-serif); font-size: 24px; line-height: 1.35; max-width: 34ch; }
+    .credit { font: 400 14px/1.4 var(--font-mono); color: var(--ink-soft); }
 
-    a {
-      color: var(--primary-dark);
-      text-decoration: underline;
-      text-decoration-thickness: 1px;
-      text-underline-offset: 2px;
-    }
-    a:hover { color: var(--primary); }
-
-    ul { padding-left: 1.2rem; margin: 0.7rem 0; }
-    li { margin: 0.35rem 0; }
-
-    .surface {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 1.1rem 1.2rem;
-      margin: 1rem 0;
-    }
-
-    .quiet {
-      color: var(--quiet);
-      font-size: 0.88rem;
-      margin-bottom: 0;
-    }
-    .quiet em { font-style: italic; }
-
-    .endpoint {
-      font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      background: var(--primary);
-      color: white;
-      padding: 0.4rem 0.75rem;
-      border-radius: 6px;
-      display: inline-block;
-      font-size: 0.85rem;
-      word-break: break-all;
-      margin-top: 0.25rem;
-    }
-
-    .examples { padding-left: 0; }
-    .examples li {
-      list-style: none;
-      padding-left: 1.3rem;
-      position: relative;
-      margin: 0.5rem 0;
-    }
-    .examples li::before {
-      content: "→";
-      color: var(--primary);
-      font-weight: 700;
-      position: absolute;
-      left: 0;
-    }
-
-    .footer {
-      margin-top: 3rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid var(--border);
-      color: var(--quiet);
-      font-size: 0.85rem;
-    }
-    .footer em {
-      font-family: 'Fraunces', Georgia, serif;
-      font-style: italic;
-      font-size: 0.95rem;
-      color: var(--muted-foreground);
-    }
-
-    /* Mobile tweaks */
-    @media (max-width: 520px) {
-      body {
-        padding: 1.75rem 1rem 3rem;
-        font-size: 15.5px;
-      }
-      pre { font-size: 0.78em; padding: 0.8rem 0.9rem; }
-      .stat { padding: 0.55rem 0.75rem; }
-      .stat b { font-size: 1.05rem; }
-      .badge { display: inline-block; margin-left: 0.3rem; }
-      .surface { padding: 1rem; }
-      h2 { margin-top: 2rem; }
+    @media (max-width: 860px) {
+      .cover, .two { grid-template-columns: 1fr; }
+      .note { max-width: 320px; }
+      h1 { font-size: 36px; }
+      .cover .question { font-size: 26px; }
     }
   </style>
 </head>
 <body>
-  <h1>RTP Relational Tech MCP Server <span class="badge">v{{VERSION}}</span></h1>
-  <p class="tagline">Connect any MCP-compatible AI tool to the <a href="https://relationaltechproject.org">Relational Tech Project</a> commons — the Studio's remixable builder tools, stories, and prompts, plus methodology, neighborhood recipes, frameworks, and field references. Search is semantic: describe a need in plain language.</p>
+  <header class="wrap site">
+    <a class="mark" href="https://relationaltechproject.org">relational tech project</a>
+    <nav aria-label="The network">
+      <a href="https://relationalbuilder.org">Relational Builder</a>
+      <a href="https://relationaltechproject.org/tools">Tools</a>
+      <a href="https://github.com/The-Relational-Technology-Project/rt-mcp-server">Source</a>
+    </nav>
+  </header>
 
-{{STATS}}
-  <h2>Connect</h2>
-  <p><strong>Endpoint:</strong><br><span class="endpoint">https://mcp.relationaltechproject.org/mcp</span></p>
-  <p class="quiet">No API key. No signup. Reads are public; contributions land in a stewarded review queue, and nothing publishes without a human.</p>
+  <main>
+    <div class="wrap cover">
+      <div class="read">
+        <span class="label label--river">the side gate</span>
+        <h1>Relational Tech MCP server</h1>
+        <p class="question">Already building in Claude Code, Cursor, Lovable, ChatGPT, or a chat window? Come in through the side gate.</p>
+        <p>The MCP server pipes our principles, the library, prompt seeds, and live civic data into the AI tool you already use. No account needed. New to building? The front door is <a href="https://relationalbuilder.org">Relational Builder</a>, and both paths lead to the same rooms, walls, and shelves.</p>
+        <div class="address">
+          <output id="endpoint">https://mcp.relationaltechproject.org/mcp</output>
+          <button class="invite" type="button" data-copy="endpoint">Copy the address</button>
+        </div>
+        <p class="small">No API key. No signup. Reading is open. Anything that leaves your conversation (a card on a wall, an offer to a studio, a contribution to the commons) goes only after you say yes, and a person reads it before it joins anything.</p>
+      </div>
+      <aside class="note" aria-label="First thing to ask">
+        <b>once you're connected</b>
+        Ask your AI: "Start here. I want to build something for my block." It calls <code>start-here</code> and works the way Relational Builder does from then on.
+        <span class="credit" style="display:block;margin-top:10px">v{{VERSION}}</span>
+      </aside>
+    </div>
 
-  <div class="surface">
-    <h3 style="margin-top:0;">Claude (the app or claude.ai)</h3>
-    <p>No config file needed. This works in the browser, the desktop app, and then on your phone.</p>
-    <ol>
-      <li>Open <strong>Customize → Connectors</strong>.</li>
-      <li>Choose <strong>+ Add</strong>, then <strong>Add custom connector</strong>.</li>
-      <li>Name it <em>Relational Tech</em> and paste the endpoint above. Leave the sign-in fields empty.</li>
-      <li>Choose <strong>Add</strong>. In a new chat, ask: "What's in the relational tech commons about block parties?"</li>
-    </ol>
-    <p class="quiet">On a Team or Enterprise plan, an owner adds it once under Organization settings → Connectors, then each person turns it on.</p>
-  </div>
-
-  <div class="surface">
-    <h3 style="margin-top:0;">Claude Code</h3>
-    <pre>claude mcp add --transport http relational-tech https://mcp.relationaltechproject.org/mcp</pre>
-    <p>Or in a project's <code>.mcp.json</code>:</p>
-    <pre>{
+    <span class="torn" aria-hidden="true"></span>
+    <div class="sheet">
+      <section class="block" id="connect" aria-labelledby="connect-h">
+        <div class="wrap">
+          <div class="read">
+            <h2 id="connect-h">Connect your tool</h2>
+            <p>Any tool that can reach a remote MCP server by its address works. Nothing to install.</p>
+          </div>
+          <div class="setups">
+            <div class="setup">
+              <h3>Claude</h3>
+              <p class="where">claude.ai, the desktop app, the phone</p>
+              <ol>
+                <li>Open <strong>Customize, then Connectors</strong>.</li>
+                <li>Choose <strong>+ Add</strong>, then <strong>Add custom connector</strong>.</li>
+                <li>Name it Relational Tech and paste the address. Leave the sign-in fields empty.</li>
+              </ol>
+              <p class="small">On a Team or Enterprise plan an owner adds it once under Organization settings, and each person turns it on.</p>
+            </div>
+            <div class="setup">
+              <h3>Claude Code</h3>
+              <pre><code>claude mcp add --transport http relational-tech https://mcp.relationaltechproject.org/mcp</code></pre>
+              <p>Or in a project's <code>.mcp.json</code> (Relational Builder puts this file in every repo it connects):</p>
+              <pre><code>{
   "mcpServers": {
     "relational-tech": {
       "type": "http",
       "url": "https://mcp.relationaltechproject.org/mcp"
     }
   }
-}</pre>
-  </div>
+}</code></pre>
+            </div>
+            <div class="setup">
+              <h3>ChatGPT</h3>
+              <p class="where">paid plans</p>
+              <p>Add it as a custom connector or app from ChatGPT's settings (the menu has moved more than once). Paste the address and choose no authentication. ChatGPT reads tools only, so ask it to call <code>start-here</code> first.</p>
+            </div>
+            <div class="setup">
+              <h3>Codex</h3>
+              <pre><code>codex mcp add relational-tech --url https://mcp.relationaltechproject.org/mcp</code></pre>
+              <p>Or in <code>~/.codex/config.toml</code>:</p>
+              <pre><code>[mcp_servers.relational-tech]
+url = "https://mcp.relationaltechproject.org/mcp"</code></pre>
+            </div>
+            <div class="setup">
+              <h3>Gemini CLI</h3>
+              <p>In <code>~/.gemini/settings.json</code>. The key is <code>httpUrl</code>; plain <code>url</code> means an older kind of server and fails quietly.</p>
+              <pre><code>{
+  "mcpServers": {
+    "relational-tech": {
+      "httpUrl": "https://mcp.relationaltechproject.org/mcp"
+    }
+  }
+}</code></pre>
+            </div>
+            <div class="setup">
+              <h3>Cursor, VS Code, Windsurf, Zed, Lovable</h3>
+              <p>Add a server by address and paste it. In VS Code that is <code>.vscode/mcp.json</code>:</p>
+              <pre><code>{
+  "servers": {
+    "relational-tech": {
+      "type": "http",
+      "url": "https://mcp.relationaltechproject.org/mcp"
+    }
+  }
+}</code></pre>
+            </div>
+            <div class="setup local" id="local">
+              <h3>Open models on your own machine</h3>
+              <p class="where">LM Studio, Goose, Continue, Cline, and others</p>
+              <p>Ollama runs the model but doesn't connect to MCP servers itself, so pair it with a host that does. In LM Studio, add the address to <code>mcp.json</code> under <code>"url"</code>.</p>
+              <p class="small">Your model can stay on your machine; the commons still comes over the network. Our tool list takes about 7,000 tokens, so give the model a context window of 16,000 or more. Smaller models do best with <code>start-here</code>, <code>search-studio-library</code>, and <code>find-place-commons</code> switched on, and the rest off.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <span class="torn torn--down" aria-hidden="true"></span>
 
-  <div class="surface">
-    <h3 style="margin-top:0;">Cursor, Windsurf, Zed, Lovable, and others</h3>
-    <p>Any tool that supports remote MCP servers over Streamable HTTP: add a server by URL and paste the endpoint. There is nothing to install.</p>
-  </div>
+    <section class="block" aria-labelledby="start-h">
+      <div class="wrap two">
+        <div class="read">
+          <h2 id="start-h">Start here</h2>
+          <p>Ask your AI to call <code>start-here</code> at the beginning of a build. It hands over the way Relational Builder works: ask who it's for before building, build the one loop that matters on a few seeded records and one demo neighbor, keep every post a path to a person, take the look from the place, credit the commons, and ask once about sharing.</p>
+          <p>The same words come as prompts in tools that show them: <code>relational-builder-stance</code> for a build, <code>build-day</code> at a community build day, and <code>practice-guide</code> for questions about your neighborhood.</p>
+        </div>
+        {{STATS}}
+      </div>
+    </section>
 
-  <h2>Start here: two prompts</h2>
-  <p>Once connected, invoke the <code>practice-guide</code> prompt to put your AI in a Neighboring Commons practice-guide stance for the rest of the conversation: relationships-first, asset-based, citing practitioners by name, calibrating confidence honestly.</p>
-  <p>Building a tool? Invoke <code>relational-builder-stance</code> instead. It loads the principles and working practices <a href="https://relationalbuilder.org">Relational Builder</a> builds by, so Claude Code, Cursor, Lovable, or a chat window builds from the same ground: the first build as the core loop alive, one seeded neighbor, every post opening a path to a person, a look that comes from the place.</p>
+    <section class="block" aria-labelledby="rooms-h" style="padding-top:0">
+      <div class="wrap">
+        <div class="room">
+          <span class="label">one address per room</span>
+          <h2 id="rooms-h">A room of your own</h2>
+          <div class="read">
+            <p>Hosting a build day, or keeping a studio? Hand out the address with your key in it:</p>
+            <pre><code>https://mcp.relationaltechproject.org/s/YOURCODE/mcp</code></pre>
+            <p>The key is the build day's event code or the studio's name in its address. Everything a builder's AI reaches for is then about your place: your wall, the examples on your shelf, and, when the day belongs to a studio, the studio's own principles and library. A build day is a small studio, so the address keeps working after the day ends. A live event code opens its studio's private shelf, the same as at Relational Builder's door. A studio's name alone shows only what the studio has shared.</p>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <h2>A room of your own: one address per studio or build day</h2>
-  <p>Hosting a build day, or keeping a studio? Hand out the server's address with your key in it: <span class="endpoint">https://mcp.relationaltechproject.org/s/YOURCODE/mcp</span>. The key is the build day's event code, or a studio's slug. Everything a builder's AI reaches for is then already about your place: your wall, the examples on your shelf, and, when the day belongs to a studio, the studio's own principles and library. A build day is a small studio, so the same address keeps working after the day ends. A live event code opens its studio's private shelf, exactly as it does at Relational Builder's door; a studio slug alone shows only what the studio has shared.</p>
-  <h2>Share what you built, wherever you built it</h2>
-  <p>Ask your AI to share your build. In a room it goes on that room's wall. Anywhere else it goes to the <a href="https://relationalbuilder.org/show/OPEN">open wall</a>: you give your email, a link arrives, and the card goes up when you open it. Your address is never shown. A way to reach you goes on the card only if you offer one. Your AI is told to ask once, and to take no for an answer.</p>
-  <h2>Get a repo ready to share</h2>
-  <p>Ask your AI to bring your repo up to the network's norms (<code>get-repo-norms</code>): a README a neighbor can read, the <code>.reltech.yml</code> manifest that carries where the build came from, an open license, nothing in it that belongs to a person, and the opt-in ways to be found. In a room, the studio's lineage is filled in, and a studio can keep norms of its own.</p>
-  <h2>Find the people, not only the repos</h2>
-  <p>Ask who else is building what you are building, or near you (<code>find-builders</code>). Builders who asked to be reachable come first, with the way they asked to be reached and what they are glad to hear about. To be one of them, add a <code>connect</code> block to your repo's <code>.reltech.yml</code>; delete it and you are off the list at the next scan. The server holds no profiles and carries no messages: you write to each other directly.</p>
-  <h2>At a community build day with your own tools</h2>
-  <p>Invoke the <code>build-day</code> prompt with the event code from the room's slide. Your AI sets the Builder stance, looks at what the room has already shared, pulls the city's live open data when the day has some, sizes the build for an afternoon, and when something works pins it to the room's demo wall with <code>share-to-build-day-wall</code>, next to the builds made in the Builder itself. Prefer email? Send the project to the build day inbox on the slide with the event code in the subject line, a link, and a screenshot.</p>
+    <section class="block" aria-labelledby="share-h" style="padding-top:0">
+      <div class="wrap two">
+        <div class="read">
+          <h2 id="share-h">Share what you built, wherever you built it</h2>
+          <p>Ask your AI to share your build. In a room it goes on that room's wall, next to the builds made in Relational Builder. Anywhere else it goes to the <a href="https://relationalbuilder.org/show/OPEN">open wall</a>: you give your email, a link arrives, and the card goes up when you open it. Your address is never shown. Your AI is told to ask once and to take no for an answer.</p>
+          <p>Before a repo goes public, ask your AI to bring it up to the network's norms (<code>get-repo-norms</code>): a README a neighbor can read, the <code>.reltech.yml</code> that carries where the build came from, an open license you choose, and nothing in it that belongs to a person.</p>
+        </div>
+        <div class="read">
+          <h2>Find the people, not only the repos</h2>
+          <p>Ask who else is building what you're building, or near you (<code>find-builders</code>). Builders who chose to be reachable come first, with how they asked to be reached. To be one of them, add a <code>connect:</code> block to your repo's <code>.reltech.yml</code>, or use "Be reachable by other builders" in Relational Builder. The server keeps no profiles and passes no messages: you write to each other directly.</p>
+        </div>
+      </div>
+    </section>
 
-  <h2>What you can ask</h2>
-  <ul class="examples">
-    <li>"Help me design a fix-it fair for my neighborhood"</li>
-    <li>"I want to start a mutual aid pod on my block — where do I begin?"</li>
-    <li>"What's microsolidarity, and how does it differ from mutual aid?"</li>
-    <li>"How do I host a block party? What does Vanessa Elias do at Block Party USA?"</li>
-    <li>"I'm feeling burned out from community organizing — what do practitioners recommend?"</li>
-  </ul>
-  <p>Your AI will surface relevant recipes, frameworks, methodology, and practitioner references — with attribution and source URLs so you can read the original work.</p>
+    <span class="torn" aria-hidden="true"></span>
+    <div class="sheet">
+      <section class="block" aria-labelledby="ask-h">
+        <div class="wrap two">
+          <div class="read">
+            <h2 id="ask-h">Things to ask</h2>
+            <ul class="asks">
+              <li>Help me design a fix-it fair for my neighborhood.</li>
+              <li>I want to start a mutual aid pod on my block. Where do I begin?</li>
+              <li>What's microsolidarity, and how is it different from mutual aid?</li>
+              <li>Who else is building a tool library, and can I write to them?</li>
+              <li>I'm burned out from organizing. What do practitioners recommend?</li>
+            </ul>
+            <p class="small">Answers name the people and projects they draw on, with links, so you can read the original work.</p>
+          </div>
+          <div class="read">
+            <h2>What's in the toolbox</h2>
+            <p><strong>{{TOOL_COUNT}} tools.</strong> The ones in red send something out of the conversation, and only after you say yes.</p>
+            <div class="toolbox">{{TOOLS}}</div>
+            <p><strong>{{PROMPT_COUNT}} prompts</strong> and <strong>{{RESOURCE_COUNT}} documents</strong>: the methodology from the commons, and Relational Builder's principles, practices, repo norms, and frames, published from its own source on every release.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <span class="torn torn--down" aria-hidden="true"></span>
+  </main>
 
-  <h2>What's in the toolbox</h2>
-  <p><strong>{{TOOL_COUNT}} tools</strong>: {{TOOLS}}</p>
-  <p class="quiet">Four of them send something out of the conversation, and only after you say yes: <code>submit-contribution</code> (to the steward review queue), <code>share-to-build-day-wall</code>, and <code>share-build</code> (a room's wall, or the open wall once you confirm by email), and <code>offer-to-studio</code> (to a Studio Admin's review list). The rest only read.</p>
-  <p><strong>8 prompts</strong>: <code>practice-guide</code>, <code>relational-builder-stance</code>, <code>build-day</code>, <code>design-neighborhood-tool</code>, <code>assess-relational-soil</code>, <code>create-builder-action-plan</code>, <code>remix-existing-tool</code>, <code>create-build-plan</code></p>
-  <p><strong>12 resources</strong>: 9 methodology docs at <code>rtp://knowledge/*</code> (queried live from the commons) and 3 at <code>rtp://builder/*</code> — Relational Builder's principles, practices, and domain frames, generated from its source on every deploy</p>
+  <footer>
+    <div class="wrap">
+      <blockquote>We are the river: carrying stories, tools, learning, and relationships across many local gardens, while honoring that each garden must be tended by those who live there.</blockquote>
+      <p class="small">Made by the <a href="https://relationaltechproject.org">Relational Tech Project</a>. Open source on <a href="https://github.com/The-Relational-Technology-Project/rt-mcp-server">GitHub</a>, MIT licensed. Run your own with <code>RTP_MCP_TRANSPORT=stdio</code>.</p>
+      <p class="credit">v{{VERSION}} · <a href="/health">health</a></p>
+    </div>
+  </footer>
 
-  <h2>Source &amp; details</h2>
-  <p>Open source on <a href="https://github.com/The-Relational-Technology-Project/rt-mcp-server">GitHub</a>. See the README for the full architecture, deployment guide, and how the commons works.</p>
-  <p>Health check: <a href="/health">/health</a></p>
-
-  <div class="footer">
-    <p>Made by the <a href="https://relationaltechproject.org">Relational Tech Project</a>. The Studio is at <a href="https://studio.relationaltechproject.org">studio.relationaltechproject.org</a>.</p>
-    <p><em>"We are the river — carrying stories, tools, learning, and relationships across many local gardens, while honoring that each garden must be tended by those who live there."</em></p>
-  </div>
+  <script>
+    document.querySelectorAll("[data-copy]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const text = document.getElementById(b.dataset.copy).textContent.trim();
+        try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+        catch { b.textContent = "Select and copy the address"; }
+        setTimeout(() => { b.textContent = "Copy the address"; }, 2400);
+      });
+    });
+  </script>
 </body>
 </html>`;
 

@@ -126,6 +126,7 @@ These reach the Builder's own backend through its `commons-bridge` edge function
 
 | Tool | What It Does |
 |---|---|
+| `start-here` | The stance as a tool: the Relational Builder way of building, the build day version (the default on a room address), or the Neighboring Commons practice guide. The same text as the `relational-builder-stance`, `build-day`, and `practice-guide` prompts, for clients that never show prompts or server instructions (ChatGPT, Codex, most hosts for local models) |
 | `get-builder-guidance` | The `rtp://builder/*` documents as a tool call (`principles`, `practice`, `frames`, or `all`), for clients that only surface tools |
 | `find-civic-data-endpoints` | A city's live open-data MCP endpoint (keyless, CORS-friendly, run by partner networks) and how to read it from an AI tool or a generated app |
 | `find-place-commons` | A place's own commons (a Knowy place pack): local knowledge kept by neighbors, with a design brief, real records, and live endpoints for a build |
