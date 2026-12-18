@@ -25,6 +25,15 @@ const ROOM = {
   shelf: [{ title: "Sunset Tool Shed", summary: "A lending library" }],
   library: { sees: "studio", principles: [{ id: "p1", title: "Start with a neighbor", summary: null, body: "Not with a feature." }], items: [{ id: "i1", kind: "example", title: "Stoop Swap", summary: "Swap shelf", url: null, attribution: null, tags: [] }, { id: "i2", kind: "recipe", title: "How we name repos", summary: null, url: null, attribution: null, tags: ["repo-norms"] }] },
 };
+// The same studio reached by its slug alone: principles and offers, no private shelf
+const SLUG_ROOM = {
+  room: { key: "test", kind: "studio", name: "Test Studio", live: false, takes_cards: false, takes_offers: true, event_date: null, place: null, studio: { slug: "test", label: "Test Studio", access: "gated" } },
+  wall_url: null,
+  gallery_url: "https://example.org/gallery?shelf=test",
+  wall: [],
+  shelf: [],
+  library: { sees: "shared", principles: ROOM.library.principles, items: [] },
+};
 const offers = [];
 const bridge = createServer((req, res) => {
   // It doubles as the Builder's site, for the one document the tests read
@@ -45,7 +54,10 @@ const bridge = createServer((req, res) => {
   req.on("end", () => {
     const b = JSON.parse(raw || "{}");
     const send = (status, json) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(json)); };
-    if (b.action === "room") return String(b.key).toUpperCase() === "BUILDJAM" ? send(200, ROOM) : send(404, { error: "No build day or studio goes by that key." });
+    if (b.action === "room") {
+      const k = String(b.key).toUpperCase();
+      return k === "BUILDJAM" ? send(200, ROOM) : k === "TEST" ? send(200, SLUG_ROOM) : send(404, { error: "No build day or studio goes by that key." });
+    }
     if (b.action === "share") {
       shared.push(b);
       return b.event_code
@@ -250,6 +262,19 @@ test("an offer to a studio's shelf waits for a yes, then goes to the admin's lis
   assert.equal(offers.at(-1).key, "BUILDJAM");
   const none = await call((await openSession()).sid, "offer-to-studio", { kind: "example", title: "Porch Light", builder_confirmed: true });
   assert.equal(none.isError, true);
+});
+
+test("a studio's own address carries its principles and takes offers, and keeps the private shelf", async () => {
+  const { sid, init } = await openSession("/s/test/mcp");
+  assert.match(init.result.instructions, /offer-to-studio/);
+  const room = (await call(sid, "get-studio", {})).content[0].text;
+  assert.match(room, /Start with a neighbor/);
+  assert.match(room, /kept for members/);
+  assert.doesNotMatch(room, /Stoop Swap/);
+  assert.match(room, /offer-to-studio/);
+  const done = await call(sid, "offer-to-studio", { kind: "example", title: "Porch Light", builder_confirmed: true });
+  assert.match(done.content[0].text, /Offered by members/);
+  assert.equal(offers.at(-1).key, "test");
 });
 
 test("repo norms come with the room's lineage and the studio's own norms", async () => {

@@ -1310,7 +1310,8 @@ async function builderBridge(action: string, body: Record<string, unknown> = {})
 // When its code names a studio, the room is that studio's. A live event
 // code opens the studio's private shelf (the same rule as at the Builder's
 // door); a studio slug alone, or a lapsed code, sees only what the studio
-// has shared.
+// has shared, plus its principles. Any key that reaches a studio can offer
+// to its shelf: an offer waits for a Studio Admin and shows nothing.
 // ---------------------------------------------------------------------------
 
 interface RoomInfo {
@@ -1402,7 +1403,7 @@ function serverInstructions(scope: Scope): string {
     `Start by calling get-studio with no arguments: it returns ${scope.studio ? "the studio's principles and shelf, " : ""}what is already on the wall, and the examples this room keeps. ${scope.studio ? `Hold ${scope.studio.label}'s principles alongside the Relational Tech principles for the whole conversation: a studio adds to them, never replaces them. ` : ""}The builder chooses who a build is for; the room informs it.`,
     scope.takes_cards
       ? `Tools that take a room key or event code default to this one. When a build is ready to show, its home is this room's wall (share-build).${scope.takes_offers && scope.studio ? ` Something worth keeping for the next builder can also be offered to ${scope.studio.label}'s shelf (offer-to-studio); a Studio Admin decides what joins.` : ""}`
-      : `This room is no longer taking new cards (${scope.kind === "studio" ? "a studio's wall belongs to its build days" : "the day has passed"}); its wall and shelf can still be read. New work can go to the open wall (share-build).`,
+      : `This room is no longer taking new cards (${scope.kind === "studio" ? "a studio's wall belongs to its build days" : "the day has passed"}); its wall and shelf can still be read. New work can go to the open wall (share-build).${scope.takes_offers && scope.studio ? ` Something worth keeping for ${scope.studio.label}'s builders can be offered to its shelf (offer-to-studio); a Studio Admin decides what joins.` : ""}`,
     `Before a repo is shared anywhere, bring it up to the network's repo norms (get-repo-norms).`,
     SHARE_ONCE,
   ].join("\n\n");
@@ -1786,7 +1787,7 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
 
   s.tool(
     "get-studio",
-    `See what a studio or a build day keeps: who it is, the studio's own principles (in full), its shelf of examples, tools, recipes, prompts and stories, the room's inspiration shelf, and the wall of what people there have built. A build day is a small studio, so one tool reads both. The key is a build day's event code or a studio's slug; on a room connection, leave it empty. Call this first when building inside a studio or at a build day, and hold its principles alongside the Relational Tech principles. A live event code opens its studio's private shelf; a studio slug alone shows only what the studio has shared. Use the key OPEN for the open wall.`,
+    `See what a studio or a build day keeps: who it is, the studio's own principles (in full), its shelf of examples, tools, recipes, prompts and stories, the room's inspiration shelf, and the wall of what people there have built. A build day is a small studio, so one tool reads both. The key is a build day's event code or a studio's slug; on a room connection, leave it empty. Call this first when building inside a studio or at a build day, and hold its principles alongside the Relational Tech principles. A live event code opens its studio's private shelf; a studio slug alone shows the studio's principles and what it has shared. Use the key OPEN for the open wall.`,
     {
       key: z.string().optional().describe("A build day's event code (e.g. BUILDJAM) or a studio's slug. Leave empty on a room connection."),
     },
@@ -1815,7 +1816,7 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
             out.push("", "Call get-studio-item with an id for the full text. Credit the studio and the item's author in what grows from it.");
           }
           if (v.library.sees === "shared" && r.studio?.access === "gated") {
-            out.push("", `_This is what ${r.studio.label} has shared beyond its members${v.library.principles.length + v.library.items.length === 0 ? " (nothing yet)" : ""}. The rest of its shelf opens with a live build day code from the studio, or by joining: ${BUILDER_SITE_URL}/?studio=${r.studio.slug}_`);
+            out.push("", `_This is what ${r.studio.label} has shared beyond its members${v.library.principles.length + v.library.items.length === 0 ? " (nothing yet)" : ""}. The rest of its shelf is kept for members; joining is by approval: ${BUILDER_SITE_URL}/?studio=${r.studio.slug}_`);
           }
         }
         if (v.shelf.length > 0) {
@@ -1873,7 +1874,7 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
 
   s.tool(
     "offer-to-studio",
-    `Offer something a builder made or learned to a studio's shelf, so the next builder in that studio can find it and build from it: an example (a working build), a tool, a recipe, a prompt, or a story. It does not go on the shelf. It waits in the Studio Admin's list, and a person there approves it or doesn't. Needs a key that opens the studio's shelf: a live build day code from that studio (on a room connection, this room). Different from share-build: a wall card shows the room what was made today; a shelf item is kept for people who come later. Call ONLY after the builder has seen what will be offered and said yes. Ask once; a no stands.`,
+    `Offer something a builder made or learned to a studio's shelf, so the next builder in that studio can find it and build from it: an example (a working build), a tool, a recipe, a prompt, or a story. It does not go on the shelf. It waits in the Studio Admin's list, and a person there approves it or doesn't. Takes any key that reaches the studio: its slug or one of its build day codes (on a room connection, this room). Offering opens nothing: a studio's private shelf stays private. Different from share-build: a wall card shows the room what was made today; a shelf item is kept for people who come later. Call ONLY after the builder has seen what will be offered and said yes. Ask once; a no stands.`,
     {
       kind: z.enum(["example", "tool", "recipe", "prompt", "story"]).describe("example: a working build others can remix. tool: something reusable. recipe: how to do a thing, step by step. prompt: the plain-language description that grew a build. story: what happened when neighbors used it."),
       title: z.string().describe("What it is called"),
@@ -1884,12 +1885,12 @@ function registerBuilderTools(s: McpServer, scope: Scope = null) {
       contact: z.string().optional().describe("A way for the Studio Admin to reach the builder, only if they offer one. If the item is approved, the studio's members see it too."),
       remix_of: z.string().optional().describe("The id of the shelf item this grew from (from get-studio), so the lineage is kept"),
       offer_to_commons: z.boolean().optional().describe("True if the builder would also like the studio to pass it on to the wider commons. The studio still decides."),
-      key: z.string().optional().describe("A live build day code from the studio. Leave empty on a room connection."),
+      key: z.string().optional().describe("The studio's slug, or a build day code from it. Leave empty on a room connection."),
       builder_confirmed: z.boolean().describe("Set true only after showing the builder exactly what will be offered and getting their explicit yes."),
     },
     async ({ key, builder_confirmed, ...o }) => {
       const k = key ?? scope?.key;
-      if (!k) return { content: [{ type: "text" as const, text: "Which studio? Give a live build day code from it, or connect to the room's own address." }], isError: true };
+      if (!k) return { content: [{ type: "text" as const, text: "Which studio? Give its slug or a build day code from it, or connect to the room's own address." }], isError: true };
       if (!builder_confirmed) {
         return { content: [{ type: "text" as const, text: `Not offered yet. Show the builder what the studio would receive: **${o.title}** (${o.kind})${o.summary ? `: ${o.summary}` : ""}${o.url ? ` · ${o.url}` : ""}${o.builder_name ? ` · credited to ${o.builder_name}` : ""}${o.contact ? ` · reach them at ${o.contact}` : ""}. Tell them a Studio Admin reads it before anything joins the shelf. Call again with builder_confirmed=true once they say yes.` }] };
       }
